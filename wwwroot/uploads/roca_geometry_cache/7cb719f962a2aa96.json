@@ -1,0 +1,29 @@
+{
+  "geometry_signature": "7cb719f962a2aa96",
+  "template_group": "Silicone",
+  "template_label": "Ốp Silicon Mềm",
+  "phone_spec": {
+    "phone_slug": "iphone-15-pro",
+    "width_mm": 70.6,
+    "length_mm": 146.6,
+    "thickness_mm": 8.25,
+    "corner_radius_mm": 9.2,
+    "camera": {
+      "x": -14.0,
+      "y": 51.5,
+      "w": 35.2,
+      "h": 36.2,
+      "r": 7.5
+    }
+  },
+  "wall_thickness_mm": 2.4,
+  "back_thickness_mm": 2.04,
+  "reinforced_corners": false,
+  "camera_cutout_mm": {
+    "x": -14.0,
+    "y": 51.5,
+    "w": 35.2,
+    "h": 36.2,
+    "r": 7.5
+  }
+}

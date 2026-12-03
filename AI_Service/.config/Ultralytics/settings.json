@@ -1,0 +1,19 @@
+{
+  "settings_version": "0.0.8",
+  "datasets_dir": "C:\\Users\\HOAI LINH\\Downloads\\TH3-add4\\TH3-add4\\AI_Service\\datasets",
+  "weights_dir": "weights",
+  "runs_dir": "runs",
+  "uuid": "7d8b9d0daf95f50b2acdf08e073606d902f541dacad8a50d1d2866764e5aab2e",
+  "sync": true,
+  "api_key": "",
+  "openai_api_key": "",
+  "clearml": true,
+  "comet": true,
+  "dvc": true,
+  "mlflow": true,
+  "raytune": true,
+  "tensorboard": false,
+  "wandb": false,
+  "vscode_msg": true,
+  "openvino_msg": true
+}

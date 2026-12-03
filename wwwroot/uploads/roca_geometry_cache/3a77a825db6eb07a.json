@@ -1,0 +1,77 @@
+{
+  "geometry_signature": "3a77a825db6eb07a",
+  "template_group": "ShockproofArmor",
+  "template_label": "Ốp Chống Sốc / Viền Gia Cố",
+  "phone_spec": {
+    "phone_slug": "iphone-15-pro",
+    "width_mm": 70.6,
+    "body_width_mm": 69.8,
+    "length_mm": 146.6,
+    "thickness_mm": 8.25,
+    "body_depth_mm": 7.5,
+    "corner_radius_mm": 10.9,
+    "camera": {
+      "x": -14.0,
+      "y": 51.5,
+      "w": 35.6,
+      "h": 37.0,
+      "r": 7.5
+    },
+    "buttons": [
+      {
+        "name": "power",
+        "side": "-x",
+        "y": 21.8,
+        "h": 17.5,
+        "always_open": false
+      },
+      {
+        "name": "action",
+        "side": "+x",
+        "y": 44.3,
+        "h": 7.4,
+        "always_open": false
+      },
+      {
+        "name": "vol_up",
+        "side": "+x",
+        "y": 31.9,
+        "h": 11.4,
+        "always_open": false
+      },
+      {
+        "name": "vol_down",
+        "side": "+x",
+        "y": 18.8,
+        "h": 11.4,
+        "always_open": false
+      }
+    ],
+    "ports": {
+      "bottom_port": [
+        0.0,
+        12.5
+      ],
+      "speakers": [
+        [
+          -17.0,
+          12.0
+        ],
+        [
+          15.5,
+          9.5
+        ]
+      ]
+    }
+  },
+  "wall_thickness_mm": 2.4,
+  "back_thickness_mm": 2.04,
+  "reinforced_corners": true,
+  "camera_cutout_mm": {
+    "x": -14.0,
+    "y": 51.5,
+    "w": 35.6,
+    "h": 37.0,
+    "r": 7.5
+  }
+}

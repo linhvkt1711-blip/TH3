@@ -1,0 +1,80 @@
+@model IEnumerable<TH3.Models.CaseProduct>
+@{
+    ViewData["Title"] = "AI Case 3D Reconstruction";
+}
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="fw-bold mb-1"><i class="fa-solid fa-cubes text-primary me-2"></i>AI Case 3D Reconstruction</h2>
+            <p class="text-muted mb-0">Quản lý tái tạo ốp lưng 3D đa góc, truy xuất CAD theo ROCA và kiểm tra độ khớp hình học.</p>
+        </div>
+        <a asp-action="Editor" class="btn btn-primary fw-bold px-4">
+            <i class="fa-solid fa-plus me-1"></i> Tạo sản phẩm ốp 3D mới
+        </a>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>SKU</th>
+                            <th>Tên sản phẩm</th>
+                            <th>Loại / Chất liệu</th>
+                            <th>Điện thoại mục tiêu</th>
+                            <th>Số ảnh</th>
+                            <th>Tài sản 3D</th>
+                            <th>Fit / Trạng thái</th>
+                            <th class="text-end">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (!Model.Any())
+                        {
+                            <tr>
+                                <td colspan="8" class="text-center py-5 text-muted">
+                                    Chưa có sản phẩm ốp tái tạo 3D nào. Hãy bấm <strong>Tạo sản phẩm ốp 3D mới</strong> để bắt đầu.
+                                </td>
+                            </tr>
+                        }
+                        @foreach (var item in Model)
+                        {
+                            var latestFit = item.AlignmentResults
+                                .SelectMany(a => a.FitValidations)
+                                .OrderByDescending(f => f.CreatedAt)
+                                .FirstOrDefault();
+                            <tr>
+                                <td><code>@item.SKU</code></td>
+                                <td>
+                                    <div class="fw-semibold">@item.Name</div>
+                                    <small class="text-muted">@item.Price.ToString("N0")₫</small>
+                                </td>
+                                <td>@item.CaseType / @item.Material</td>
+                                <td>@(item.TargetPhoneModel != null ? $"{item.TargetPhoneModel.Brand} {item.TargetPhoneModel.Model}" : $"{item.TargetPhoneBrand} {item.TargetPhoneModelName}")</td>
+                                <td><span class="badge bg-secondary">@item.Images.Count ảnh</span></td>
+                                <td><span class="badge bg-info text-dark">@item.Assets3D.Count asset</span></td>
+                                <td>
+                                    <span class="badge @(item.Status == "Approved" ? "bg-success" : item.Status == "Rejected" ? "bg-danger" : "bg-warning text-dark")">
+                                        @item.Status
+                                    </span>
+                                    @if (latestFit != null)
+                                    {
+                                        <div class="small text-muted mt-1">Fit: @latestFit.FitScore.ToString("P0") (@latestFit.FinalStatus)</div>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    <a asp-action="Editor" asp-route-id="@item.Id" class="btn btn-sm btn-outline-primary">
+                                        <i class="fa-solid fa-sliders me-1"></i> Mở Pipeline
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+

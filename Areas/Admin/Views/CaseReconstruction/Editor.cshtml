@@ -1,0 +1,687 @@
+@using TH3.Models
+@model CaseProduct
+@{
+    ViewData["Title"] = "AI Case 3D Reconstruction";
+    var phoneModels = ViewBag.PhoneModels as List<PhoneCatalogModel> ?? new List<PhoneCatalogModel>();
+    var viewTypes = ViewBag.AllowedViewTypes as string[] ?? Array.Empty<string>();
+    var latestJob = Model.Jobs.OrderByDescending(j => j.StartedAt).FirstOrDefault();
+    var latestAsset = Model.Assets3D.OrderByDescending(a => a.CreatedAt).FirstOrDefault();
+    var latestAlign = Model.AlignmentResults.OrderByDescending(a => a.CreatedAt).FirstOrDefault();
+    var latestFit = latestAlign?.FitValidations.OrderByDescending(f => f.CreatedAt).FirstOrDefault();
+}
+
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <a asp-action="Index" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i> Danh sách tái tạo 3D</a>
+            <h3 class="fw-bold mb-0 mt-1">AI Case 3D Reconstruction</h3>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" id="btnSaveProduct" class="btn btn-primary"><i class="fa-solid fa-floppy-disk me-1"></i> Save Product</button>
+            <button type="button" class="btn btn-outline-secondary btn-pipeline" data-job="AnalyzeImages"><i class="fa-solid fa-magnifying-glass-chart me-1"></i> Analyze Images</button>
+            <button type="button" class="btn btn-outline-info btn-pipeline" data-job="Recognition"><i class="fa-solid fa-microchip me-1"></i> Run AI Recognition</button>
+            <button type="button" class="btn btn-outline-dark btn-pipeline" data-job="Reconstruction"><i class="fa-solid fa-cubes me-1"></i> Run 3D Reconstruction</button>
+            <button type="button" class="btn btn-warning text-dark fw-semibold btn-pipeline" data-job="ROCAAlignment"><i class="fa-solid fa-compass-drafting me-1"></i> Run ROCA Alignment</button>
+            <button type="button" class="btn btn-outline-danger btn-pipeline" data-job="ValidateFit"><i class="fa-solid fa-ruler-combined me-1"></i> Validate Fit</button>
+            <button type="button" id="btnPreview3D" class="btn btn-dark"><i class="fa-solid fa-cube me-1"></i> Preview 3D</button>
+            <button type="button" id="btnApproveProduct" class="btn btn-success fw-bold"><i class="fa-solid fa-check-double me-1"></i> Approve Product</button>
+        </div>
+    </div>
+
+    <div id="pipelineAlert" class="alert d-none" role="alert"></div>
+
+    <div class="row g-3">
+        <!-- LEFT COLUMN: Form A, B, D, E -->
+        <div class="col-lg-5">
+            <!-- A. Thông tin sản phẩm ốp -->
+            <div class="card shadow-sm border-0 mb-3">
+                <div class="card-header bg-primary text-white fw-bold">A. Thông tin sản phẩm ốp</div>
+                <div class="card-body">
+                    <input type="hidden" id="caseProductId" value="@Model.Id" />
+                    <div class="row g-2">
+                        <div class="col-md-8">
+                            <label class="form-label small fw-bold">Tên sản phẩm</label>
+                            <input id="inpName" class="form-control form-control-sm" value="@Model.Name" placeholder="VD: Ốp MagSafe Trong Suốt Chống Sốc" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">SKU</label>
+                            <input id="inpSKU" class="form-control form-control-sm" value="@Model.SKU" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Thương hiệu</label>
+                            <input id="inpBrand" class="form-control form-control-sm" value="@Model.Brand" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Loại ốp (Smart Template)</label>
+                            <select id="inpCaseType" class="form-select form-select-sm">
+                                @foreach (var ct in new[] { "ClearTPU", "ShockproofArmor", "Leather", "Silicone", "TPU", "PC", "Hybrid", "Other" })
+                                {
+                                    <option value="@ct" selected="@(Model.CaseType == ct)">@ct</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Màu sắc</label>
+                            <input id="inpColor" class="form-control form-control-sm" value="@Model.Color" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Chất liệu</label>
+                            <input id="inpMaterial" class="form-control form-control-sm" value="@Model.Material" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Giá bán (VNĐ)</label>
+                            <input id="inpPrice" type="number" class="form-control form-control-sm" value="@Model.Price" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Trạng thái</label>
+                            <select id="inpStatus" class="form-select form-select-sm">
+                                @foreach (var st in new[] { "Draft", "Analyzing", "NeedsReview", "Approved", "Rejected" })
+                                {
+                                    <option value="@st" selected="@(Model.Status == st)">@st</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-bold">Mô tả</label>
+                            <textarea id="inpDescription" rows="2" class="form-control form-control-sm">@Model.Description</textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- B. Thông tin điện thoại đang lắp ốp -->
+            <div class="card shadow-sm border-0 mb-3">
+                <div class="card-header bg-dark text-white fw-bold">B. Thông tin điện thoại đang lắp ốp</div>
+                <div class="card-body">
+                    <div class="row g-2">
+                        <div class="col-12">
+                            <label class="form-label small fw-bold">Chọn model điện thoại 3D từ thư viện</label>
+                            <select id="inpTargetPhoneModelId" class="form-select form-select-sm">
+                                <option value="">-- Chưa chọn / để AI nhận diện --</option>
+                                @foreach (var pm in phoneModels)
+                                {
+                                    var assetUrl = pm.Assets.FirstOrDefault()?.FileUrl ?? "";
+                                    <option value="@pm.Id" data-brand="@pm.Brand" data-model="@pm.Model" data-variant="@pm.Variant"
+                                            data-len="@pm.LengthMm" data-wid="@pm.WidthMm" data-thk="@pm.ThicknessMm"
+                                            data-asset="@assetUrl"
+                                            selected="@(Model.TargetPhoneModelId == pm.Id)">
+                                        @pm.Brand - @pm.Model (@pm.DeviceCode) @(string.IsNullOrEmpty(assetUrl) ? "[Chưa có GLB]" : "[Có 3D]")
+                                    </option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Hãng điện thoại</label>
+                            <input id="inpPhoneBrand" class="form-control form-control-sm" value="@Model.TargetPhoneBrand" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Model</label>
+                            <input id="inpPhoneModel" class="form-control form-control-sm" value="@Model.TargetPhoneModelName" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Phiên bản</label>
+                            <input id="inpPhoneVariant" class="form-control form-control-sm" value="@Model.TargetPhoneVariant" />
+                        </div>
+                        <div class="col-12 mt-2">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="chkConfirmedSamePhone" checked="@Model.ConfirmedSamePhoneModel" />
+                                <label class="form-check-label small fw-semibold" for="chkConfirmedSamePhone">
+                                    Xác nhận tất cả ảnh được chụp trên cùng một model điện thoại
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- D. Thông tin kích thước tham chiếu -->
+            <div class="card shadow-sm border-0 mb-3">
+                <div class="card-header bg-secondary text-white fw-bold d-flex justify-content-between align-items-center">
+                    <span>D. Kích thước tham chiếu (mm)</span>
+                    <span id="badgeRefStatus" class="badge bg-warning text-dark">@Model.ReferenceVerificationStatus</span>
+                </div>
+                <div class="card-body">
+                    <div class="small text-muted mb-2">Các thông số không bắt buộc. Nếu để trống sẽ ghi nhận là <strong>Chưa xác minh</strong> (không tự tạo số liệu giả).</div>
+                    <div class="row g-2">
+                        <div class="col-md-3">
+                            <label class="form-label small">Dài ĐT (mm)</label>
+                            <input id="inpRefLen" type="number" step="0.01" class="form-control form-control-sm" value="@Model.RefPhoneLengthMm" placeholder="Chưa xác minh" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Rộng ĐT (mm)</label>
+                            <input id="inpRefWid" type="number" step="0.01" class="form-control form-control-sm" value="@Model.RefPhoneWidthMm" placeholder="Chưa xác minh" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Dày ĐT (mm)</label>
+                            <input id="inpRefThk" type="number" step="0.01" class="form-control form-control-sm" value="@Model.RefPhoneThicknessMm" placeholder="Chưa xác minh" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Dày ốp (mm)</label>
+                            <input id="inpRefCaseThk" type="number" step="0.01" class="form-control form-control-sm" value="@Model.RefCaseThicknessMm" placeholder="Chưa xác minh" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">Lỗ camera</label>
+                            <input id="inpRefCam" class="form-control form-control-sm" value="@Model.RefCameraCutoutSize" placeholder="Chưa xác minh" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">Vị trí nút bấm</label>
+                            <input id="inpRefButtons" class="form-control form-control-sm" value="@Model.RefButtonPositions" placeholder="Chưa xác minh" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">Vị trí cổng sạc</label>
+                            <input id="inpRefPorts" class="form-control form-control-sm" value="@Model.RefPortPositions" placeholder="Chưa xác minh" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- E. Upload model 3D -->
+            <div class="card shadow-sm border-0 mb-3">
+                <div class="card-header bg-info text-dark fw-bold">E. Upload Model 3D &amp; CAD (GLB, GLTF, OBJ, FBX, STL — chuẩn hóa mm)</div>
+                <div class="card-body">
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Upload Model 3D Điện thoại</label>
+                        <div class="input-group input-group-sm">
+                            <input type="file" id="filePhone3D" accept=".glb,.gltf,.obj,.fbx,.stl" class="form-control" />
+                            <button class="btn btn-outline-primary btn-upload-3d" data-kind="PhoneModel3D" data-input="filePhone3D" type="button">Upload</button>
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Upload Model 3D Ốp (nếu có)</label>
+                        <div class="input-group input-group-sm">
+                            <input type="file" id="fileCase3D" accept=".glb,.gltf,.obj,.fbx,.stl" class="form-control" />
+                            <button class="btn btn-outline-primary btn-upload-3d" data-kind="UploadedCase" data-input="fileCase3D" type="button">Upload</button>
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Upload CAD Template Ốp (nếu có)</label>
+                        <div class="input-group input-group-sm">
+                            <input type="file" id="fileCadTemplate" accept=".glb,.gltf,.obj,.fbx,.stl" class="form-control" />
+                            <button class="btn btn-outline-primary btn-upload-3d" data-kind="UploadedCadTemplate" data-input="fileCadTemplate" type="button">Upload</button>
+                        </div>
+                    </div>
+                    <ul id="asset3DList" class="list-group list-group-flush small mt-2">
+                        @foreach (var a in Model.Assets3D.OrderByDescending(x => x.CreatedAt))
+                        {
+                            <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                                <span><strong>@a.AssetKind</strong> — <code>@System.IO.Path.GetFileName(a.MeshUrl)</code> (@a.CanonicalOrientation)</span>
+                                <span class="badge @(a.VerificationStatus == "Verified" ? "bg-success" : "bg-warning text-dark")">@a.VerificationStatus</span>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT COLUMN: Section C Multi-Angle Images + Job Status + Inspection Panels + 3D Viewer -->
+        <div class="col-lg-7">
+            <!-- C. Upload ảnh nhiều góc -->
+            <div class="card shadow-sm border-0 mb-3">
+                <div class="card-header bg-primary text-white fw-bold">C. Upload ảnh nhiều góc (CaseImageManager)</div>
+                <div class="card-body">
+                    <div class="row g-2 align-items-end mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label small fw-bold">Chọn nhiều ảnh cùng lúc</label>
+                            <input type="file" id="inpMultiImages" accept="image/*" multiple class="form-control form-control-sm" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Góc chụp mặc định</label>
+                            <select id="inpDefaultViewType" class="form-select form-select-sm">
+                                @foreach (var vt in viewTypes)
+                                {
+                                    <option value="@vt">@vt</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <button type="button" id="btnUploadImages" class="btn btn-sm btn-primary w-100 fw-bold">
+                                <i class="fa-solid fa-cloud-arrow-up me-1"></i> Upload ảnh
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="caseImagesGrid" class="row g-2">
+                        @foreach (var img in Model.Images)
+                        {
+                            <div class="col-md-4 case-img-card" data-id="@img.Id">
+                                <div class="border rounded p-2 h-100 bg-light">
+                                    <img src="@img.ImageUrl" class="img-fluid rounded mb-2" style="height:120px; width:100%; object-fit:cover;" />
+                                    <select class="form-select form-select-sm mb-1 sel-view-type" data-id="@img.Id">
+                                        @foreach (var vt in viewTypes)
+                                        {
+                                            <option value="@vt" selected="@(img.ViewType == vt)">@vt</option>
+                                        }
+                                    </select>
+                                    <div class="small text-muted">
+                                        Quality: @(img.QualityScore?.ToString("P0") ?? "Chưa đo")<br />
+                                        Seg: <span class="badge bg-secondary">@img.SegmentationStatus</span>
+                                    </div>
+                                    <div class="d-flex gap-1 mt-2">
+                                        <label class="btn btn-xs btn-outline-secondary btn-sm flex-fill mb-0">
+                                            Thay ảnh <input type="file" accept="image/*" class="d-none inp-replace-img" data-id="@img.Id" />
+                                        </label>
+                                        <button type="button" class="btn btn-sm btn-outline-danger btn-del-img" data-id="@img.Id">Xóa</button>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- CaseProcessingStatus -->
+            <div class="card shadow-sm border-0 mb-3">
+                <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between">
+                    <span>Trạng thái Pipeline &amp; Background Job</span>
+                    <span id="lblJobStatus" class="badge bg-info text-dark">@(latestJob?.Status ?? "Idle")</span>
+                </div>
+                <div class="card-body">
+                    <div class="progress mb-2" style="height: 18px;">
+                        <div id="jobProgressBar" class="progress-bar progress-bar-striped" style="width:@(latestJob?.Progress ?? 0)%">@(latestJob?.Progress ?? 0)%</div>
+                    </div>
+                    <pre id="jobLogsBox" class="bg-light border rounded p-2 small mb-0" style="max-height:140px; overflow:auto;">@(latestJob?.LogsText ?? "Chưa chạy job nào.")</pre>
+                </div>
+            </div>
+
+            <!-- Inspection Previews: Segmentation, Depth, NOC, Alignment, Fit Validation -->
+            <div class="card shadow-sm border-0 mb-3">
+                <div class="card-header bg-secondary text-white fw-bold">Kiểm tra Segmentation / Depth / NOC / ROCA Alignment &amp; Fit Validation</div>
+                <div class="card-body">
+                    <ul class="nav nav-tabs mb-3" role="tablist">
+                        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabSeg" type="button">Segmentation Masks</button></li>
+                        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabDepthNoc" type="button">Depth &amp; NOC</button></li>
+                        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabAlignFit" type="button">ROCA Alignment &amp; Fit</button></li>
+                        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab3DPreview" type="button">3D Viewer</button></li>
+                    </ul>
+                    <div class="tab-content">
+                        <div class="tab-pane fade show active" id="tabSeg">
+                            <div id="segPreviewContainer" class="row g-2 small">
+                                @foreach (var img in Model.Images.Where(x => !string.IsNullOrEmpty(x.CaseMaskUrl)))
+                                {
+                                    <div class="col-md-6">
+                                        <div class="border rounded p-2">
+                                            <div class="fw-bold mb-1">Ảnh #@img.Id (@img.ViewType) — @img.SegmentationStatus</div>
+                                            <div class="d-flex gap-1">
+                                                <img src="@img.CaseMaskUrl" title="case_mask" style="width:48%; height:90px; object-fit:contain; background:#111;" />
+                                                @if (!string.IsNullOrEmpty(img.PhoneMaskUrl))
+                                                {
+                                                    <img src="@img.PhoneMaskUrl" title="phone_body_mask" style="width:48%; height:90px; object-fit:contain; background:#111;" />
+                                                }
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="tab-pane fade" id="tabDepthNoc">
+                            <div id="depthNocContainer" class="small text-muted">
+                                @if (!Model.Images.Any(x => !string.IsNullOrEmpty(x.DepthMapUrl)))
+                                {
+                                    <div class="alert alert-warning mb-0">
+                                        Chưa có Depth Map / NOC Map: Model Depth và NOC chưa được huấn luyện weights (không sử dụng depth/NOC giả).
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="row g-2">
+                                        @foreach (var img in Model.Images.Where(x => !string.IsNullOrEmpty(x.DepthMapUrl)))
+                                        {
+                                            <div class="col-md-6">
+                                                <img src="@img.DepthMapUrl" class="img-fluid rounded border" />
+                                                @if (!string.IsNullOrEmpty(img.NocMapUrl))
+                                                {
+                                                    <img src="@img.NocMapUrl" class="img-fluid rounded border mt-1" />
+                                                }
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="tab-pane fade" id="tabAlignFit">
+                            <div id="alignFitSummary" class="small">
+                                @if (latestAsset != null)
+                                {
+                                    <div class="border rounded p-2 mb-2 bg-light">
+                                        <div class="fw-bold mb-1">Tách Hình học (Geometry) &amp; Hình ảnh (Appearance) — Zero-Retrain</div>
+                                        <div>
+                                            <strong>Template Group:</strong> <span class="badge bg-primary">@(latestAsset.TemplateGroup ?? Model.CaseType)</span>
+                                            | <strong>Geometry ID:</strong> <code>@(latestAsset.GeometrySignature ?? "N/A")</code>
+                                            | <strong>Tái sử dụng hình học:</strong>
+                                            <span class="badge @(latestAsset.ReusedGeometry ? "bg-success" : "bg-info text-dark")">@(latestAsset.ReusedGeometry ? "Reused Geometry" : "Built New Geometry")</span>
+                                        </div>
+                                        @if (!string.IsNullOrEmpty(latestAsset.TextureUrl))
+                                        {
+                                            <div class="mt-1 d-flex align-items-center gap-2">
+                                                <img src="@latestAsset.TextureUrl" style="width:36px; height:64px; object-fit:cover; border-radius:4px; border:1px solid #ccc;" />
+                                                <span class="text-muted">Appearance Texture tách riêng từ ảnh sản phẩm · GLB: <code>@latestAsset.MeshUrl</code></span>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                                @if (latestAlign != null)
+                                {
+                                    <p class="mb-1"><strong>Alignment Status:</strong> @latestAlign.Status | <strong>Error:</strong> @(latestAlign.AlignmentError?.ToString("F4") ?? "N/A") | <strong>Confidence:</strong> @(latestAlign.Confidence?.ToString("P1") ?? "0%")</p>
+                                }
+                                @if (latestFit != null)
+                                {
+                                    <p class="mb-1">
+                                        <strong>Final Status:</strong> <span class="badge bg-warning text-dark">@latestFit.FinalStatus</span>
+                                        | <strong>Fit Score:</strong> @latestFit.FitScore.ToString("P1")
+                                        | <strong>Collisions:</strong> @latestFit.CollisionCount
+                                        | <strong>Camera:</strong> @latestFit.CameraAlignment
+                                        | <strong>Buttons:</strong> @latestFit.ButtonAlignment
+                                        | <strong>Ports:</strong> @latestFit.PortAlignment
+                                    </p>
+                                }
+                                else
+                                {
+                                    <div class="text-muted">Chưa chạy ROCA Alignment / Validate Fit.</div>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="tab-pane fade" id="tab3DPreview">
+                            <div id="adminThreeContainer" style="width:100%; height:420px; background:#16181d; border-radius:10px; position:relative;"></div>
+                            <div class="d-flex gap-2 mt-2">
+                                <button type="button" id="btnToggleAdminCase" class="btn btn-sm btn-outline-dark">Bật / Tắt ốp</button>
+                                <span id="admin3DStatus" class="small text-muted align-self-center"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+        const alertBox = document.getElementById('pipelineAlert');
+        function showAlert(msg, type = 'info') {
+            alertBox.className = `alert alert-${type}`;
+            alertBox.textContent = msg;
+            alertBox.classList.remove('d-none');
+        }
+
+        document.getElementById('inpTargetPhoneModelId').addEventListener('change', function () {
+            const opt = this.options[this.selectedIndex];
+            if (!opt || !opt.value) return;
+            document.getElementById('inpPhoneBrand').value = opt.dataset.brand || '';
+            document.getElementById('inpPhoneModel').value = opt.dataset.model || '';
+            document.getElementById('inpPhoneVariant').value = opt.dataset.variant || '';
+            if (opt.dataset.len && !document.getElementById('inpRefLen').value) document.getElementById('inpRefLen').value = opt.dataset.len;
+            if (opt.dataset.wid && !document.getElementById('inpRefWid').value) document.getElementById('inpRefWid').value = opt.dataset.wid;
+            if (opt.dataset.thk && !document.getElementById('inpRefThk').value) document.getElementById('inpRefThk').value = opt.dataset.thk;
+        });
+
+        async function saveProduct() {
+            const numOrNull = id => {
+                const v = document.getElementById(id).value;
+                return v === '' ? null : Number(v);
+            };
+            const payload = {
+                id: Number(document.getElementById('caseProductId').value || 0),
+                name: document.getElementById('inpName').value,
+                sku: document.getElementById('inpSKU').value,
+                brand: document.getElementById('inpBrand').value,
+                caseType: document.getElementById('inpCaseType').value,
+                color: document.getElementById('inpColor').value,
+                material: document.getElementById('inpMaterial').value,
+                description: document.getElementById('inpDescription').value,
+                price: Number(document.getElementById('inpPrice').value || 0),
+                status: document.getElementById('inpStatus').value,
+                targetPhoneModelId: numOrNull('inpTargetPhoneModelId'),
+                targetPhoneBrand: document.getElementById('inpPhoneBrand').value,
+                targetPhoneModelName: document.getElementById('inpPhoneModel').value,
+                targetPhoneVariant: document.getElementById('inpPhoneVariant').value,
+                confirmedSamePhoneModel: document.getElementById('chkConfirmedSamePhone').checked,
+                refPhoneLengthMm: numOrNull('inpRefLen'),
+                refPhoneWidthMm: numOrNull('inpRefWid'),
+                refPhoneThicknessMm: numOrNull('inpRefThk'),
+                refCaseThicknessMm: numOrNull('inpRefCaseThk'),
+                refCameraCutoutSize: document.getElementById('inpRefCam').value,
+                refButtonPositions: document.getElementById('inpRefButtons').value,
+                refPortPositions: document.getElementById('inpRefPorts').value
+            };
+            const res = await fetch('/Admin/CaseReconstruction/SaveProduct', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) throw new Error(data.message || 'Lưu thất bại');
+            document.getElementById('caseProductId').value = data.id;
+            document.getElementById('badgeRefStatus').textContent = data.referenceVerificationStatus;
+            showAlert(data.message, 'success');
+            return data.id;
+        }
+
+        document.getElementById('btnSaveProduct').addEventListener('click', () => {
+            saveProduct().catch(err => showAlert(err.message, 'danger'));
+        });
+
+        document.getElementById('btnUploadImages').addEventListener('click', async () => {
+            try {
+                let id = Number(document.getElementById('caseProductId').value || 0);
+                if (!id) id = await saveProduct();
+                const files = document.getElementById('inpMultiImages').files;
+                if (!files.length) return showAlert('Vui lòng chọn ảnh.', 'warning');
+                const vt = document.getElementById('inpDefaultViewType').value;
+                const fd = new FormData();
+                fd.append('caseProductId', id);
+                for (const f of files) {
+                    fd.append('files', f);
+                    fd.append('viewTypes', vt);
+                }
+                const res = await fetch('/Admin/CaseReconstruction/UploadImages', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (!res.ok || !data.success) throw new Error(data.message || 'Upload lỗi');
+                window.location.href = `/Admin/CaseReconstruction/Editor/${id}`;
+            } catch (err) {
+                showAlert(err.message, 'danger');
+            }
+        });
+
+        document.querySelectorAll('.sel-view-type').forEach(sel => {
+            sel.addEventListener('change', async () => {
+                const fd = new FormData();
+                fd.append('imageId', sel.dataset.id);
+                fd.append('viewType', sel.value);
+                await fetch('/Admin/CaseReconstruction/UpdateImageViewType', { method: 'POST', body: fd });
+            });
+        });
+
+        document.querySelectorAll('.inp-replace-img').forEach(inp => {
+            inp.addEventListener('change', async () => {
+                if (!inp.files.length) return;
+                const fd = new FormData();
+                fd.append('imageId', inp.dataset.id);
+                fd.append('file', inp.files[0]);
+                const res = await fetch('/Admin/CaseReconstruction/ReplaceImage', { method: 'POST', body: fd });
+                if (res.ok) location.reload();
+            });
+        });
+
+        document.querySelectorAll('.btn-del-img').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const fd = new FormData();
+                fd.append('imageId', btn.dataset.id);
+                const res = await fetch('/Admin/CaseReconstruction/DeleteImage', { method: 'POST', body: fd });
+                if (res.ok) btn.closest('.case-img-card').remove();
+            });
+        });
+
+        document.querySelectorAll('.btn-upload-3d').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                try {
+                    let id = Number(document.getElementById('caseProductId').value || 0);
+                    if (!id) id = await saveProduct();
+                    const fileInp = document.getElementById(btn.dataset.input);
+                    if (!fileInp.files.length) return showAlert('Chọn file 3D trước.', 'warning');
+                    const fd = new FormData();
+                    fd.append('caseProductId', id);
+                    fd.append('assetKind', btn.dataset.kind);
+                    fd.append('file', fileInp.files[0]);
+                    fd.append('phoneModelId', document.getElementById('inpTargetPhoneModelId').value || '');
+                    const res = await fetch('/Admin/CaseReconstruction/Upload3DModel', { method: 'POST', body: fd });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) throw new Error(data.message || 'Upload 3D lỗi');
+                    showAlert(`Đã tải và chuẩn hóa model 3D: ${data.fileUrl}`, 'success');
+                } catch (err) {
+                    showAlert(err.message, 'danger');
+                }
+            });
+        });
+
+        document.querySelectorAll('.btn-pipeline').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                try {
+                    let id = Number(document.getElementById('caseProductId').value || 0);
+                    if (!id) id = await saveProduct();
+                    const fd = new FormData();
+                    fd.append('caseProductId', id);
+                    fd.append('jobType', btn.dataset.job);
+                    const res = await fetch('/Admin/CaseReconstruction/TriggerJob', { method: 'POST', body: fd });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) throw new Error(data.message || 'Không khởi tạo được job');
+                    pollJob(data.jobId);
+                } catch (err) {
+                    showAlert(err.message, 'danger');
+                }
+            });
+        });
+
+        async function pollJob(jobId) {
+            const res = await fetch(`/Admin/CaseReconstruction/PollJobStatus?jobId=${jobId}`);
+            const data = await res.json();
+            document.getElementById('lblJobStatus').textContent = data.status || 'Running';
+            document.getElementById('jobProgressBar').style.width = `${data.progress || 0}%`;
+            document.getElementById('jobProgressBar').textContent = `${data.progress || 0}%`;
+            if (Array.isArray(data.logs)) {
+                document.getElementById('jobLogsBox').textContent = data.logs.join('\n');
+            }
+            if (data.status === 'Queued' || data.status === 'Running') {
+                setTimeout(() => pollJob(jobId), 800);
+            } else {
+                showAlert(`Job hoàn tất với trạng thái: ${data.status}`, data.status === 'Failed' ? 'danger' : 'info');
+                if (data.result) renderJobResult(data.result);
+            }
+        }
+
+        let currentCaseMeshUrl = '@(latestAsset?.MeshUrl ?? "")';
+        let currentThreeMatrix = @Html.Raw(string.IsNullOrEmpty(latestAlign?.RelativeTransformMatrixJson) ? "null" : latestAlign!.RelativeTransformMatrixJson);
+
+        function renderJobResult(res) {
+            if (res.case_3d_asset?.mesh_url) currentCaseMeshUrl = res.case_3d_asset.mesh_url;
+            if (res.alignment?.threejs_matrix) currentThreeMatrix = res.alignment.threejs_matrix;
+            const c3d = res.case_3d_asset || {};
+            const app = res.appearance || c3d.appearance || {};
+            const geoHtml = c3d.mesh_url ? `
+                <div class="border rounded p-2 mb-2 bg-light">
+                    <div class="fw-bold mb-1">Tách Hình học (Geometry) &amp; Hình ảnh (Appearance) — Không train lại AI</div>
+                    <div>
+                        <strong>Template:</strong> <span class="badge bg-primary">${c3d.template_group || 'Silicone'}</span>
+                        | <strong>Geometry ID:</strong> <code>${c3d.geometry_signature || 'N/A'}</code>
+                        | <span class="badge ${c3d.reused_geometry ? 'bg-success' : 'bg-info text-dark'}">${c3d.reused_geometry ? 'Tái sử dụng Geometry cũ' : 'Dựng Geometry mới'}</span>
+                    </div>
+                    <div class="mt-1 d-flex align-items-center gap-2">
+                        ${c3d.texture_url ? `<img src="${c3d.texture_url}" style="width:36px; height:64px; object-fit:cover; border-radius:4px; border:1px solid #ccc;" />` : ''}
+                        <span>Màu: <code>${app.color_hex || 'N/A'}</code> · Roughness: ${app.roughness ?? '-'} · Opacity: ${app.opacity ?? 1} · GLB: <code>${c3d.mesh_url}</code></span>
+                    </div>
+                </div>` : '';
+            if (res.alignment || res.fit_validation || c3d.mesh_url) {
+                const a = res.alignment || {};
+                const f = res.fit_validation || {};
+                document.getElementById('alignFitSummary').innerHTML = `
+                    ${geoHtml}
+                    <p class="mb-1"><strong>Alignment:</strong> ${a.status || 'N/A'} | <strong>Error:</strong> ${a.alignment_error ?? 'N/A'} | <strong>Note:</strong> ${a.note || ''}</p>
+                    <p class="mb-1"><strong>Fit Status:</strong> <span class="badge bg-warning text-dark">${f.final_status || 'N/A'}</span> | <strong>Fit Score:</strong> ${f.fit_score ?? 0} | <strong>Collisions:</strong> ${f.collision_count ?? 0}</p>
+                    <pre class="bg-light p-2 border rounded small mb-0">${JSON.stringify(f.clearance_report || {}, null, 2)}</pre>`;
+            }
+        }
+
+        document.getElementById('btnApproveProduct').addEventListener('click', async () => {
+            const id = Number(document.getElementById('caseProductId').value || 0);
+            if (!id) return showAlert('Hãy lưu sản phẩm trước.', 'warning');
+            const fd = new FormData();
+            fd.append('caseProductId', id);
+            const res = await fetch('/Admin/CaseReconstruction/ApproveProduct', { method: 'POST', body: fd });
+            const data = await res.json();
+            showAlert(data.message || 'Đã duyệt sản phẩm.', data.success ? 'success' : 'danger');
+        });
+
+        // Three.js Preview Viewer
+        let viewerInit = false;
+        let caseGroup = null;
+        document.getElementById('btnPreview3D').addEventListener('click', async () => {
+            const tabBtn = document.querySelector('button[data-bs-target="#tab3DPreview"]');
+            bootstrap.Tab.getOrCreateInstance(tabBtn).show();
+            initAdmin3DViewer();
+        });
+
+        async function initAdmin3DViewer() {
+            const container = document.getElementById('adminThreeContainer');
+            if (!viewerInit) {
+                viewerInit = true;
+                const scene = new THREE.Scene();
+                const camera = new THREE.PerspectiveCamera(38, container.clientWidth / container.clientHeight, 0.01, 10);
+                camera.position.set(0.08, 0.02, 0.35);
+                const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setSize(container.clientWidth, container.clientHeight);
+                container.appendChild(renderer.domElement);
+                scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+                const dl = new THREE.DirectionalLight(0xffffff, 2.5);
+                dl.position.set(1, 2, 2);
+                scene.add(dl);
+                const controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+
+                const loader = new GLTFLoader();
+                const phoneSel = document.getElementById('inpTargetPhoneModelId');
+                const phoneUrl = phoneSel.options[phoneSel.selectedIndex]?.dataset.asset;
+                if (phoneUrl) {
+                    const gltf = await loader.loadAsync(phoneUrl);
+                    scene.add(gltf.scene);
+                }
+                if (currentCaseMeshUrl) {
+                    const caseGltf = await loader.loadAsync(currentCaseMeshUrl);
+                    caseGroup = caseGltf.scene;
+                    if (Array.isArray(currentThreeMatrix) && currentThreeMatrix.length === 16) {
+                        const m = new THREE.Matrix4().fromArray(currentThreeMatrix);
+                        caseGroup.applyMatrix4(m);
+                    }
+                    scene.add(caseGroup);
+                    document.getElementById('admin3DStatus').textContent = `Đang hiển thị: ${currentCaseMeshUrl}`;
+                } else {
+                    document.getElementById('admin3DStatus').textContent = 'Chưa có mesh ốp 3D (hãy chạy Reconstruction hoặc upload GLB).';
+                }
+
+                (function loop() {
+                    requestAnimationFrame(loop);
+                    controls.update();
+                    renderer.render(scene, camera);
+                })();
+            }
+        }
+
+        document.getElementById('btnToggleAdminCase').addEventListener('click', () => {
+            if (caseGroup) caseGroup.visible = !caseGroup.visible;
+        });
+    </script>
+}
+
