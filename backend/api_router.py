@@ -1,11 +1,16 @@
 import os
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
+import numpy as np
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from backend.jobs.process_case_job import CaseReconstructionJobManager
 from backend.schemas.case_upload_schema import CaseJobRequest
+from backend.services.roca.alignment_service import (
+    build_case_phone_correspondences,
+    solve_case_to_phone_roca_mount,
+)
 from backend.services.roca.export_service import export_normalized_glb, load_and_normalize_mesh
 
 router = APIRouter(prefix="/api/roca", tags=["ROCA 3D Case Reconstruction"])
@@ -43,6 +48,18 @@ class AutoBuildProduct3DRequest(BaseModel):
     case_type_hint: str = ""
     device_code: str = ""
     phone_slug: str = ""
+
+
+class ComputeMountAlignmentRequest(BaseModel):
+    case_bounds: Optional[Dict[str, float]] = None
+    phone_bounds: Optional[Dict[str, float]] = None
+    camera: Optional[Dict[str, float]] = None
+    back_offset: float = 0.0014
+    num_iters: int = 3
+    q_points: Optional[List[List[float]]] = None
+    p_points: Optional[List[List[float]]] = None
+    weights: Optional[List[float]] = None
+    scale: Optional[List[float]] = None
 
 
 @router.get("/models-status")
@@ -91,4 +108,29 @@ def auto_build_product_3d_endpoint(req: AutoBuildProduct3DRequest) -> Dict[str, 
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/compute-mount-alignment")
+def compute_mount_alignment_endpoint(req: ComputeMountAlignmentRequest) -> Dict[str, Any]:
+    try:
+        if req.q_points is not None and req.p_points is not None:
+            q = np.asarray(req.q_points, dtype=np.float64)
+            p = np.asarray(req.p_points, dtype=np.float64)
+            w = np.asarray(req.weights if req.weights is not None else np.ones(len(q)), dtype=np.float64)
+            s = np.asarray(req.scale if req.scale is not None else [1.0, 1.0, 1.0], dtype=np.float64)
+        elif req.case_bounds is not None and req.phone_bounds is not None:
+            q, p, w, s = build_case_phone_correspondences(
+                req.case_bounds,
+                req.phone_bounds,
+                camera=req.camera,
+                back_offset=req.back_offset,
+            )
+        else:
+            raise ValueError("Provide either (q_points, p_points) or (case_bounds, phone_bounds).")
+
+        res = solve_case_to_phone_roca_mount(q, p, w, s, num_iters=req.num_iters)
+        return {"success": True, **res}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
 

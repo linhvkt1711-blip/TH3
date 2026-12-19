@@ -1,0 +1,67 @@
+{
+  "geometry_signature": "5dcebf31d12bc8e4",
+  "template_group": "ShockproofArmor",
+  "template_label": "Ốp Chống Sốc / Viền Gia Cố",
+  "phone_spec": {
+    "phone_slug": "redmi-note-10-pro",
+    "width_mm": 76.5,
+    "body_width_mm": 76.5,
+    "length_mm": 164.0,
+    "thickness_mm": 8.1,
+    "body_depth_mm": 8.1,
+    "corner_radius_mm": 9.0,
+    "camera": {
+      "x": -21.0,
+      "y": 52.0,
+      "w": 29.2,
+      "h": 47.2,
+      "r": 8.0
+    },
+    "buttons": [
+      {
+        "name": "power",
+        "side": "+x",
+        "y": 13.1,
+        "h": 17.5,
+        "always_open": true
+      },
+      {
+        "name": "volume",
+        "side": "+x",
+        "y": 36.1,
+        "h": 27.0,
+        "always_open": false
+      }
+    ],
+    "ports": {
+      "bottom_port": [
+        0.0,
+        12.5
+      ],
+      "speakers": [
+        [
+          -17.5,
+          11.5
+        ],
+        [
+          17.5,
+          11.5
+        ]
+      ],
+      "top_jack": [
+        -19.1,
+        5.2
+      ]
+    }
+  },
+  "wall_thickness_mm": 2.45,
+  "back_thickness_mm": 1.85,
+  "reinforced_corners": true,
+  "camera_cutout_mm": {
+    "x": -21.0,
+    "y": 52.0,
+    "w": 29.2,
+    "h": 47.2,
+    "r": 8.0
+  }
+}

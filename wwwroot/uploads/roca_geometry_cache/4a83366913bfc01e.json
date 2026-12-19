@@ -1,0 +1,77 @@
+{
+  "geometry_signature": "4a83366913bfc01e",
+  "template_group": "Silicone",
+  "template_label": "Ốp Silicon Mềm",
+  "phone_spec": {
+    "phone_slug": "iphone-13",
+    "width_mm": 71.5,
+    "body_width_mm": 70.5,
+    "length_mm": 146.7,
+    "thickness_mm": 7.65,
+    "body_depth_mm": 8.1,
+    "corner_radius_mm": 9.7,
+    "camera": {
+      "x": -17.6,
+      "y": 55.3,
+      "w": 31.8,
+      "h": 32.8,
+      "r": 8.0
+    },
+    "buttons": [
+      {
+        "name": "power",
+        "side": "-x",
+        "y": 27.3,
+        "h": 18.2,
+        "always_open": false
+      },
+      {
+        "name": "mute",
+        "side": "+x",
+        "y": 48.2,
+        "h": 7.0,
+        "always_open": true
+      },
+      {
+        "name": "vol_up",
+        "side": "+x",
+        "y": 34.5,
+        "h": 11.8,
+        "always_open": false
+      },
+      {
+        "name": "vol_down",
+        "side": "+x",
+        "y": 21.2,
+        "h": 11.8,
+        "always_open": false
+      }
+    ],
+    "ports": {
+      "bottom_port": [
+        0.0,
+        12.0
+      ],
+      "speakers": [
+        [
+          -17.0,
+          12.0
+        ],
+        [
+          15.5,
+          9.5
+        ]
+      ]
+    }
+  },
+  "wall_thickness_mm": 1.5,
+  "back_thickness_mm": 1.25,
+  "reinforced_corners": false,
+  "camera_cutout_mm": {
+    "x": -17.6,
+    "y": 55.3,
+    "w": 31.8,
+    "h": 32.8,
+    "r": 8.0
+  }
+}

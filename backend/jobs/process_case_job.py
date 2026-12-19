@@ -13,7 +13,12 @@ import torch
 import trimesh
 
 from backend.schemas.case_upload_schema import CaseJobRequest
-from backend.services.roca.alignment_service import build_alignment_payload, transform_case_mesh
+from backend.services.roca.alignment_service import (
+    build_alignment_payload,
+    build_case_phone_correspondences,
+    solve_case_to_phone_roca_mount,
+    transform_case_mesh,
+)
 from backend.services.roca.appearance_service import (
     AppearanceExtractionService,
     apply_appearance_and_export_glb,
@@ -43,6 +48,24 @@ from backend.services.roca.template_cad_service import (
 from backend.services.roca.weighted_procrustes import weighted_procrustes
 
 
+def _resolve_roca_weights_dir(workspace_root: str) -> str:
+    configured_dir = os.environ.get("ROCA_WEIGHTS_DIR")
+    if configured_dir:
+        weights_dir = (
+            configured_dir
+            if os.path.isabs(configured_dir)
+            else os.path.join(workspace_root, configured_dir)
+        )
+        weights_dir = os.path.abspath(weights_dir)
+        if not os.path.isdir(weights_dir):
+            raise FileNotFoundError(f"Configured ROCA weights directory not found: {weights_dir}")
+        return weights_dir
+
+    weights_dir = os.path.join(workspace_root, "backend", "models", "roca_weights")
+    os.makedirs(weights_dir, exist_ok=True)
+    return weights_dir
+
+
 class CaseReconstructionJobManager:
     """
     Quản lý background jobs cho toàn bộ pipeline:
@@ -52,7 +75,7 @@ class CaseReconstructionJobManager:
 
     def __init__(self, workspace_root: str, yolo_model=None):
         self.workspace_root = workspace_root
-        self.weights_dir = os.path.join(workspace_root, "backend", "models", "roca_weights")
+        self.weights_dir = _resolve_roca_weights_dir(workspace_root)
         self.artifacts_dir = os.path.join(workspace_root, "wwwroot", "uploads", "roca_artifacts")
         os.makedirs(self.weights_dir, exist_ok=True)
         os.makedirs(self.artifacts_dir, exist_ok=True)
@@ -423,7 +446,31 @@ class CaseReconstructionJobManager:
             case_R = wp["rotation"].cpu().numpy()
             case_t = wp["translation"].cpu().numpy()
             case_s = wp["scale"].cpu().numpy()
-            # Phone & case occupy the same canonical mounted frame (relative transform for 3D mount = Identity)
+            # Also solve canonical CAD-to-phone ROCA IRLS Weighted Procrustes mount alignment
+            roca_mount = None
+            if case_mesh_mm is not None and phone_mesh_mm is not None:
+                c_b, p_b = case_mesh_mm.bounds, phone_mesh_mm.bounds
+                q_m, p_m, w_m, s_m = build_case_phone_correspondences(
+                    {
+                        "bodyWidth": float(c_b[1][0] - c_b[0][0]),
+                        "bodyHeight": float(c_b[1][1] - c_b[0][1]),
+                        "bodyMinZ": float(c_b[0][2]),
+                        "bodyMaxZ": float(c_b[1][2]),
+                        "bodyCenterX": float(0.5 * (c_b[0][0] + c_b[1][0])),
+                        "centerY": float(0.5 * (c_b[0][1] + c_b[1][1])),
+                    },
+                    {
+                        "bodyWidth": float(p_b[1][0] - p_b[0][0]),
+                        "bodyHeight": float(p_b[1][1] - p_b[0][1]),
+                        "bodyMinZ": float(p_b[0][2]),
+                        "bodyMaxZ": float(p_b[1][2]),
+                        "bodyCenterX": float(0.5 * (p_b[0][0] + p_b[1][0])),
+                        "centerY": float(0.5 * (p_b[0][1] + p_b[1][1])),
+                    },
+                    camera=phone_spec.get("camera"),
+                    back_offset=1.4,
+                )
+                roca_mount = solve_case_to_phone_roca_mount(q_m, p_m, w_m, s_m, num_iters=3)
             align_payload = build_alignment_payload(
                 case_rotation=case_R,
                 case_translation=case_t,
@@ -433,17 +480,20 @@ class CaseReconstructionJobManager:
             )
             alignment_out = {
                 "status": "Aligned",
-                "rotation": case_R.tolist(),
-                "translation": case_t.tolist(),
-                "scale": case_s.tolist(),
+                "rotation": roca_mount["rotation"] if roca_mount else case_R.tolist(),
+                "translation": roca_mount["translation"] if roca_mount else case_t.tolist(),
+                "scale": roca_mount["scale"] if roca_mount else case_s.tolist(),
                 "relative_rotation": align_payload["relative_rotation"],
                 "relative_translation": align_payload["relative_translation"],
-                "threejs_matrix": align_payload["threejs_matrix"],
+                "threejs_matrix": roca_mount["threejs_matrix"] if roca_mount else align_payload["threejs_matrix"],
                 "alignment_error": round(float(wp["weighted_error"].item()), 6),
+                "mount_weighted_error_mm": roca_mount["weighted_error"] if roca_mount else 0.0,
+                "mount_correspondences": roca_mount["correspondence_count"] if roca_mount else 0,
+                "mount_algorithm": roca_mount["algorithm"] if roca_mount else "ROCA_WeightedProcrustes",
                 "confidence": round(float(w_in.mean().item()), 4),
                 "correspondence_count": int(q_in.shape[0]),
                 "views_used": len(view_correspondences),
-                "note": "Multi-view ROCA Weighted Procrustes alignment succeeded (Zero-Retrain Base Model).",
+                "note": "Multi-view ROCA Weighted Procrustes + IRLS CAD-to-Phone alignment succeeded (Zero-Retrain Base Model).",
             }
         else:
             identity_payload = build_alignment_payload(
@@ -620,6 +670,32 @@ class CaseReconstructionJobManager:
             reconstruction_is_estimated=False,
         )
 
+        c_b, p_b = case_mesh_mm.bounds, phone_mm.bounds
+        q_m, p_m, w_m, s_m = build_case_phone_correspondences(
+            {
+                "bodyWidth": float(c_b[1][0] - c_b[0][0]),
+                "bodyHeight": float(c_b[1][1] - c_b[0][1]),
+                "bodyMinZ": float(c_b[0][2]),
+                "bodyMaxZ": float(c_b[1][2]),
+                "bodyCenterX": float(0.5 * (c_b[0][0] + c_b[1][0])),
+                "centerY": float(0.5 * (c_b[0][1] + c_b[1][1])),
+            },
+            {
+                "bodyWidth": float(p_b[1][0] - p_b[0][0]),
+                "bodyHeight": float(p_b[1][1] - p_b[0][1]),
+                "bodyMinZ": float(p_b[0][2]),
+                "bodyMaxZ": float(p_b[1][2]),
+                "bodyCenterX": float(0.5 * (p_b[0][0] + p_b[1][0])),
+                "centerY": float(0.5 * (p_b[0][1] + p_b[1][1])),
+            },
+            camera=spec.get("camera"),
+            back_offset=1.4,
+        )
+        roca_mount = solve_case_to_phone_roca_mount(q_m, p_m, w_m, s_m, num_iters=3)
+        align_json_path = os.path.join(prod_dir, "alignment.json")
+        with open(align_json_path, "w", encoding="utf-8") as af:
+            json.dump(roca_mount, af, ensure_ascii=False, indent=2)
+
         return {
             "success": True,
             "product_id": product_id,
@@ -633,5 +709,6 @@ class CaseReconstructionJobManager:
             "dimensions_mm": export_meta["dimensions_mm"],
             "fit_score": fit_out["fit_score"],
             "collision_count": fit_out["collision_count"],
+            "roca_mount": roca_mount,
         }
 

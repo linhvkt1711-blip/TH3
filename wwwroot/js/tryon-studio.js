@@ -54,7 +54,7 @@ export class TryOnStudio {
         this.fbxLoader = new FBXLoader();
         this.textureLoader = new THREE.TextureLoader();
 
-        // Canvas phục vụ vẽ hoa văn ốp (MagSafe, Da, Carbon, Khắc chữ)
+        // Canvas phục vụ vẽ hoa văn ốp (MagSafe, Da, Carbon)
         this.caseCanvas = document.createElement('canvas');
         this.caseCanvas.width = 1024;
         this.caseCanvas.height = 2048;
@@ -65,8 +65,6 @@ export class TryOnStudio {
 
         this.currentCaseStyle = 'OL01'; // Preset hoặc mã sản phẩm trong database
         this.currentCaseOptions = null;
-        this.currentEngraveText = "";
-
         // Trạng thái tách rời mô hình (Exploded View Animation)
         this.targetCaseX = 0.0;
         this.isExploded = false;
@@ -78,13 +76,13 @@ export class TryOnStudio {
         // 1. Tạo Three.js Scene
         this.scene = new THREE.Scene();
         this.scene.add(this.phoneGroup);
-        // Thiết lập góc nhìn 3/4 mặt lưng nghệ thuật cho toàn bộ nhóm máy + ốp
+        // Thiết lập góc nhìn 3/4 mặt lưng cho toàn bộ nhóm máy + ốp
         this.phoneGroup.rotation.set(0.04, -0.32, 0);
 
-        // 2. Camera: Căn góc 3/4 mặt lưng chuẩn xác 100% giống như hình ảnh mẫu
+        // 2. Camera: lùi và hạ tâm ngắm để toàn bộ máy nằm gọn phía trên dock.
         const aspect = this.container.clientWidth / this.container.clientHeight;
         this.camera = new THREE.PerspectiveCamera(36, aspect, 0.01, 10);
-        this.camera.position.set(0.065, 0.008, 0.42);
+        this.camera.position.set(0.057, -0.022, 0.42);
 
         // 3. WebGL Renderer với ACES Filmic Tone Mapping chân thực
         this.renderer = new THREE.WebGLRenderer({
@@ -114,7 +112,7 @@ export class TryOnStudio {
         this.controls.dampingFactor = 0.05;
         this.controls.minDistance = 0.12;
         this.controls.maxDistance = 0.70;
-        this.controls.target.set(0, 0, 0);
+        this.controls.target.set(0, -0.03, 0);
 
         // 5. Hệ thống ánh sáng Studio chuyên nghiệp (Key light, Rim light viền vàng, Ambient)
         this.setupLighting();
@@ -1879,6 +1877,7 @@ export class TryOnStudio {
         const specs = {
             'iphone-x': {
                 cornerRadius: 0.0109,
+                sideOpeningHalfDepth: { buttons: 0.0027, bottomPort: 0.0027, speakers: 0.0024 },
                 buttons: [
                     { side: '-x', y: 0.0240, h: 0.0175 },
                     { side: '+x', y: 0.0495, h: 0.0070 },
@@ -2204,9 +2203,10 @@ export class TryOnStudio {
         const zBackOuter = zBackInner + backThickness;
 
         // Cửa sổ khoét nút bấm & cổng sạc / dải loa khớp 100% từng dòng điện thoại
-        const btnWinHalfZ = Math.min(bodyDepth * 0.24, 0.00185);
-        const portWinHalfZ = Math.min(bodyDepth * 0.28, 0.00205);
-        const spkWinHalfZ = Math.min(bodyDepth * 0.22, 0.00155);
+        const openingDepth = structSpec.sideOpeningHalfDepth || {};
+        const btnWinHalfZ = openingDepth.buttons ?? Math.min(bodyDepth * 0.24, 0.00185);
+        const portWinHalfZ = openingDepth.bottomPort ?? Math.min(bodyDepth * 0.28, 0.00205);
+        const spkWinHalfZ = openingDepth.speakers ?? Math.min(bodyDepth * 0.22, 0.00155);
         const sideOpenings = { left: [], right: [], bottom: [], top: [] };
         for (const btn of (structSpec.buttons || [])) {
             const edgeKey = btn.side === '-x' ? 'left' : 'right';
@@ -2348,10 +2348,233 @@ export class TryOnStudio {
         caseGroup.rotation.set(0, 0, 0);
         caseGroup.position.set(0, 0, 0);
 
+        // Chạy thuật toán ROCA IRLS Weighted Procrustes kiểm chứng & căn chỉnh khít lên thân máy
+        if (this.phoneMesh) {
+            this.phoneGroup.updateMatrixWorld(true);
+            const worldToPhone = this.phoneGroup.matrixWorld.clone().invert();
+            const phoneInfo = this.getBodyBoundsInSpace(this.phoneMesh, worldToPhone);
+            const caseInfo = this.getBodyBoundsInSpace(caseGroup, new THREE.Matrix4());
+            if (phoneInfo && caseInfo) {
+                const { qPoints, pPoints, weights } = this.buildCasePhoneRocaCorrespondences(
+                    caseInfo,
+                    phoneInfo,
+                    cam,
+                    0.00115
+                );
+                const rocaRes = this.solveRocaIrlsWeightedProcrustes3D(
+                    qPoints,
+                    pPoints,
+                    weights,
+                    new THREE.Vector3(1, 1, 1),
+                    3
+                );
+                rocaRes.matrix.decompose(caseGroup.position, caseGroup.quaternion, caseGroup.scale);
+                caseGroup.userData.rocaAlignment = rocaRes;
+                this.lastRocaAlignment = { ...rocaRes, source: 'SmartTemplate3D_ROCA_IRLS', phoneSlug: slug };
+            }
+        }
+
         this.caseMesh = caseGroup;
         this.caseRimMesh = rimMesh;
         this.caseLipMesh = lipMesh;
         this.phoneGroup.add(this.caseMesh);
+    }
+
+    getLastRocaAlignment() {
+        return this.lastRocaAlignment || null;
+    }
+
+    buildCasePhoneRocaCorrespondences(caseInfo, phoneInfo, cameraPlateau = null, backOffset = 0.0014) {
+        const pBW = Math.max(0.04, phoneInfo.bodyWidth || phoneInfo.size.x);
+        const cBW = Math.max(0.04, caseInfo.bodyWidth || caseInfo.size.x);
+        const pBH = Math.max(0.08, phoneInfo.size.y);
+        const cBH = Math.max(0.08, caseInfo.size.y);
+
+        const wallAllowX = Math.max(0.0022, cBW - pBW);
+        const targetCW = pBW + Math.min(0.0060, wallAllowX);
+        const wallAllowY = Math.max(0.0022, cBH - pBH);
+        const targetCH = pBH + Math.min(0.0060, wallAllowY);
+
+        const pDepth = Math.max(0.005, phoneInfo.bodyMaxZ - phoneInfo.bodyMinZ);
+        const cDepth = Math.max(0.005, caseInfo.bodyMaxZ - caseInfo.bodyMinZ);
+
+        const sx = targetCW / cBW;
+        const sy = targetCH / cBH;
+        const sz = Math.max(0.92, (pDepth + 0.0024) / cDepth);
+        const scale = new THREE.Vector3(sx, sy, sz);
+
+        const cCX = caseInfo.bodyCenterX ?? caseInfo.center.x;
+        const cCY = caseInfo.center.y;
+        const pCX = phoneInfo.bodyCenterX ?? phoneInfo.center.x;
+        const pCY = phoneInfo.center.y;
+
+        const cMinZ = caseInfo.bodyMinZ;
+        const cMaxZ = caseInfo.bodyMaxZ;
+        const targetBackZ = phoneInfo.bodyMaxZ + backOffset;
+        const cZMid = 0.5 * (cMinZ + cMaxZ);
+        const pZMid = targetBackZ - (cMaxZ - cZMid) * sz;
+        const pZFront = targetBackZ - (cMaxZ - cMinZ) * sz;
+
+        const cHW = 0.5 * cBW, pHW = 0.5 * targetCW;
+        const cHH = 0.5 * cBH, pHH = 0.5 * targetCH;
+
+        const pairs = [
+            // Mặt lưng +Z
+            [[cCX, cCY - 0.12 * cBH, cMaxZ], [pCX, pCY - 0.12 * targetCH, targetBackZ], 0.92],
+            [[cCX - 0.30 * cBW, cCY - 0.25 * cBH, cMaxZ], [pCX - 0.30 * targetCW, pCY - 0.25 * targetCH, targetBackZ], 0.90],
+            [[cCX + 0.30 * cBW, cCY - 0.25 * cBH, cMaxZ], [pCX + 0.30 * targetCW, pCY - 0.25 * targetCH, targetBackZ], 0.90],
+            [[cCX + 0.28 * cBW, cCY + 0.25 * cBH, cMaxZ], [pCX + 0.28 * targetCW, pCY + 0.25 * targetCH, targetBackZ], 0.88],
+            // Viền hai hông vùng nửa dưới thuần khung (-X / +X)
+            [[cCX - cHW, cCY - 0.20 * cBH, cZMid], [pCX - pHW, pCY - 0.20 * targetCH, pZMid], 0.92],
+            [[cCX + cHW, cCY - 0.20 * cBH, cZMid], [pCX + pHW, pCY - 0.20 * targetCH, pZMid], 0.92],
+            [[cCX - cHW, cCY - 0.34 * cBH, cMinZ], [pCX - pHW, pCY - 0.34 * targetCH, pZFront], 0.86],
+            [[cCX + cHW, cCY - 0.34 * cBH, cMinZ], [pCX + pHW, pCY - 0.34 * targetCH, pZFront], 0.86],
+            // Đỉnh và đáy khung (+Y / -Y)
+            [[cCX, cCY + cHH, cZMid], [pCX, pCY + pHH, pZMid], 0.88],
+            [[cCX, cCY - cHH, cZMid], [pCX, pCY - pHH, pZMid], 0.88],
+            // Mép trước (-Z) giúp ma trận hiệp phương sai 3D đủ hạng 3 trục
+            [[cCX - 0.32 * cBW, cCY + 0.36 * cBH, cMinZ], [pCX - 0.32 * targetCW, pCY + 0.36 * targetCH, pZFront], 0.84],
+            [[cCX + 0.32 * cBW, cCY - 0.38 * cBH, cMinZ], [pCX + 0.32 * targetCW, pCY - 0.38 * targetCH, pZFront], 0.84]
+        ];
+
+        if (cameraPlateau) {
+            const camX = Number(cameraPlateau.x || 0);
+            const camY = Number(cameraPlateau.y || 0);
+            const caseCamX = (camX - pCX) / sx + cCX;
+            const caseCamY = (camY - pCY) / sy + cCY;
+            pairs.push([[caseCamX, caseCamY, cMaxZ], [camX, camY, targetBackZ], 0.96]);
+        }
+
+        return {
+            qPoints: pairs.map(r => new THREE.Vector3(r[0][0], r[0][1], r[0][2])),
+            pPoints: pairs.map(r => new THREE.Vector3(r[1][0], r[1][1], r[1][2])),
+            weights: pairs.map(r => r[2]),
+            scale
+        };
+    }
+
+    solveRocaIrlsWeightedProcrustes3D(qPoints, pPoints, baseWeights, scaleVec, numIters = 3) {
+        const n = qPoints.length;
+        const scaledQ = qPoints.map(q => new THREE.Vector3(q.x * scaleVec.x, q.y * scaleVec.y, q.z * scaleVec.z));
+        let curWeights = baseWeights.map(w => Math.max(0, w));
+
+        let finalQuat = new THREE.Quaternion();
+        let finalTrans = new THREE.Vector3();
+        let weightedError = 0;
+
+        for (let iter = 0; iter < Math.max(1, numIters); iter++) {
+            let wSum = 0;
+            for (let i = 0; i < n; i++) wSum += curWeights[i];
+            wSum = Math.max(wSum, 1e-12);
+            const wNorm = curWeights.map(w => w / wSum);
+
+            const muQ = new THREE.Vector3();
+            const muP = new THREE.Vector3();
+            for (let i = 0; i < n; i++) {
+                muQ.addScaledVector(scaledQ[i], wNorm[i]);
+                muP.addScaledVector(pPoints[i], wNorm[i]);
+            }
+
+            // Ma trận hiệp phương sai S = sum w_i * (x_i * y_i^T) cho Horn 4x4 quaternion eigensolver (tương đương SVD SO(3))
+            let Sxx = 0, Sxy = 0, Sxz = 0;
+            let Syx = 0, Syy = 0, Syz = 0;
+            let Szx = 0, Szy = 0, Szz = 0;
+            for (let i = 0; i < n; i++) {
+                const wi = wNorm[i];
+                const x = scaledQ[i].x - muQ.x, y = scaledQ[i].y - muQ.y, z = scaledQ[i].z - muQ.z;
+                const px = pPoints[i].x - muP.x, py = pPoints[i].y - muP.y, pz = pPoints[i].z - muP.z;
+                Sxx += wi * x * px; Sxy += wi * x * py; Sxz += wi * x * pz;
+                Syx += wi * y * px; Syy += wi * y * py; Syz += wi * y * pz;
+                Szx += wi * z * px; Szy += wi * z * py; Szz += wi * z * pz;
+            }
+
+            // Ma trận đối xứng 4x4 Davenport K (chỉ mục 0=w, 1=x, 2=y, 3=z)
+            const K = [
+                [Sxx + Syy + Szz, Syz - Szy, Szx - Sxz, Sxy - Syx],
+                [Syz - Szy, Sxx - Syy - Szz, Sxy + Syx, Szx + Sxz],
+                [Szx - Sxz, Sxy + Syx, -Sxx + Syy - Szz, Syz + Szy],
+                [Sxy - Syx, Szx + Sxz, Syz + Szy, -Sxx - Syy + Szz]
+            ];
+            const V = [
+                [1, 0, 0, 0],
+                [0, 1, 0, 0],
+                [0, 0, 1, 0],
+                [0, 0, 0, 1]
+            ];
+
+            // Jacobi rotations trên ma trận đối xứng 4x4 -> vector riêng ứng với giá trị riêng lớn nhất
+            for (let sweep = 0; sweep < 25; sweep++) {
+                let p = 0, q = 1, maxOff = 0;
+                for (let r = 0; r < 4; r++) {
+                    for (let c = r + 1; c < 4; c++) {
+                        const val = Math.abs(K[r][c]);
+                        if (val > maxOff) {
+                            maxOff = val;
+                            p = r;
+                            q = c;
+                        }
+                    }
+                }
+                if (maxOff < 1e-14) break;
+                const app = K[p][p], aqq = K[q][q], apq = K[p][q];
+                const tau = (aqq - app) / (2 * apq);
+                const t = tau >= 0 ? 1 / (tau + Math.sqrt(1 + tau * tau)) : -1 / (-tau + Math.sqrt(1 + tau * tau));
+                const c = 1 / Math.sqrt(1 + t * t);
+                const s = t * c;
+
+                K[p][p] = app - t * apq;
+                K[q][q] = aqq + t * apq;
+                K[p][q] = 0;
+                K[q][p] = 0;
+                for (let r = 0; r < 4; r++) {
+                    if (r !== p && r !== q) {
+                        const krp = K[r][p], krq = K[r][q];
+                        K[r][p] = c * krp - s * krq;
+                        K[p][r] = K[r][p];
+                        K[r][q] = s * krp + c * krq;
+                        K[q][r] = K[r][q];
+                    }
+                    const vrp = V[r][p], vrq = V[r][q];
+                    V[r][p] = c * vrp - s * vrq;
+                    V[r][q] = s * vrp + c * vrq;
+                }
+            }
+
+            let bestCol = 0;
+            for (let c = 1; c < 4; c++) {
+                if (K[c][c] > K[bestCol][bestCol]) bestCol = c;
+            }
+            const quat = new THREE.Quaternion(V[1][bestCol], V[2][bestCol], V[3][bestCol], V[0][bestCol]).normalize();
+            const rotMuQ = muQ.clone().applyQuaternion(quat);
+            const trans = muP.clone().sub(rotMuQ);
+
+            finalQuat = quat;
+            finalTrans = trans;
+
+            // Tính phần dư và cập nhật trọng số IRLS theo ROCA (alignment_ops.irls)
+            weightedError = 0;
+            const nextWeights = new Array(n);
+            for (let i = 0; i < n; i++) {
+                const pred = scaledQ[i].clone().applyQuaternion(quat).add(trans);
+                const err = pred.distanceTo(pPoints[i]);
+                weightedError += wNorm[i] * err;
+                nextWeights[i] = Math.max(0, baseWeights[i]) / Math.max(err, 1e-5);
+            }
+            curWeights = nextWeights;
+        }
+
+        const matrix = new THREE.Matrix4().compose(finalTrans, finalQuat, scaleVec);
+        return {
+            algorithm: 'ROCA_IRLS_WeightedProcrustes',
+            iterations: numIters,
+            correspondenceCount: n,
+            weightedError: Number(weightedError.toFixed(8)),
+            scale: [scaleVec.x, scaleVec.y, scaleVec.z],
+            quaternion: [finalQuat.x, finalQuat.y, finalQuat.z, finalQuat.w],
+            translation: [finalTrans.x, finalTrans.y, finalTrans.z],
+            matrix,
+            matrixElements: Array.from(matrix.elements)
+        };
     }
 
     getDefaultCaseModelUrl(phoneSlug = this.options.phoneSlug) {
@@ -2463,32 +2686,29 @@ export class TryOnStudio {
             }
 
             if (isRocaGlb) {
-                // Căn chỉnh chuẩn theo kích thước thân máy thuần (không tính nút lồi hay cụm camera) và áp sát mặt lưng +Z
+                // Căn chỉnh & gắn ốp vào thân máy bằng thuật toán ROCA IRLS Weighted Procrustes (SVD/Quaternion SO(3))
                 this.phoneGroup.updateMatrixWorld(true);
                 const worldToPhone = this.phoneGroup.matrixWorld.clone().invert();
                 const phoneInfo = this.getBodyBoundsInSpace(this.phoneMesh, worldToPhone);
                 const caseInfo = this.getBodyBoundsInSpace(model, new THREE.Matrix4());
 
                 if (phoneInfo && caseInfo) {
-                    const pBodyW = Math.max(0.05, phoneInfo.bodyWidth || phoneInfo.size.x);
-                    const cBodyW = Math.max(0.05, caseInfo.bodyWidth || caseInfo.size.x);
-                    const wallAllowance = Math.max(0.0022, cBodyW - pBodyW);
-                    const pBodyDepth = Math.max(0.005, phoneInfo.bodyMaxZ - phoneInfo.bodyMinZ);
-                    const cBodyDepth = Math.max(0.005, caseInfo.bodyMaxZ - caseInfo.bodyMinZ);
-                    const sx = (pBodyW + Math.min(0.0060, wallAllowance)) / cBodyW;
-                    const sy = (phoneInfo.size.y + Math.min(0.0060, Math.max(0.0022, caseInfo.size.y - phoneInfo.size.y))) / Math.max(0.05, caseInfo.size.y);
-                    const sz = Math.max(0.92, (pBodyDepth + 0.0024) / cBodyDepth);
-                    model.scale.set(sx, sy, sz);
-                    model.updateMatrixWorld(true);
-
-                    const scaledCaseInfo = this.getBodyBoundsInSpace(model, new THREE.Matrix4());
-                    const targetBackOuterZ = phoneInfo.bodyMaxZ + 0.0014;
-                    const offsetZ = targetBackOuterZ - scaledCaseInfo.bodyMaxZ;
-                    model.position.set(
-                        (phoneInfo.bodyCenterX ?? phoneInfo.center.x) - (scaledCaseInfo.bodyCenterX ?? scaledCaseInfo.center.x),
-                        phoneInfo.center.y - scaledCaseInfo.center.y,
-                        offsetZ
+                    const { qPoints, pPoints, weights, scale } = this.buildCasePhoneRocaCorrespondences(
+                        caseInfo,
+                        phoneInfo,
+                        this.cameraPlateauInfo,
+                        0.0014
                     );
+                    const rocaMount = this.solveRocaIrlsWeightedProcrustes3D(qPoints, pPoints, weights, scale, 3);
+                    rocaMount.matrix.decompose(model.position, model.quaternion, model.scale);
+                    model.updateMatrixWorld(true);
+                    model.userData.rocaAlignment = rocaMount;
+                    this.lastRocaAlignment = {
+                        ...rocaMount,
+                        source: 'ROCA_GLB_IRLS_WeightedProcrustes',
+                        phoneSlug: this.options.phoneSlug,
+                        modelUrl
+                    };
                 } else {
                     model.scale.set(1, 1, 1);
                     model.updateMatrixWorld(true);
@@ -2679,9 +2899,14 @@ export class TryOnStudio {
         let modelUrl = productOptions?.modelUrl || (isClearMagSafe ? this.getDefaultCaseModelUrl() : '');
         // Chỉ tải model 3D GLB nếu tương thích với dòng máy đang hiển thị
         if (modelUrl) {
-            const isRocaBuilt = modelUrl.toLowerCase().includes('/roca_');
-            const isCaseForIPhoneX = modelUrl.toLowerCase().includes('iphone-x');
+            const lowerModelUrl = modelUrl.toLowerCase();
+            const isRocaBuilt = lowerModelUrl.includes('/roca_');
+            const isCaseForIPhoneX = lowerModelUrl.includes('iphone-x');
             const isCurrentIPhoneX = (this.options.phoneSlug === 'iphone-x');
+            if (lowerModelUrl.includes('/roca_products/')) {
+                // Use the fitted phone shell and uploaded photo instead of a generic reconstructed mesh.
+                modelUrl = '';
+            }
             if (!isRocaBuilt && isCaseForIPhoneX && !isCurrentIPhoneX) {
                 // Tuyệt đối không dùng ốp GLB của iPhone X cho iPhone 15/16/11 để tránh lệch camera
                 modelUrl = '';
@@ -2738,20 +2963,22 @@ export class TryOnStudio {
 
             const image = new Image();
             image.onload = () => {
-                // Cắt ảnh theo tỉ lệ dọc của mặt lưng, tránh méo ảnh sản phẩm.
-                const sourceRatio = image.width / image.height;
-                const targetRatio = cvs.width / cvs.height;
-                let sx = 0, sy = 0, sw = image.width, sh = image.height;
-                if (sourceRatio > targetRatio) {
-                    sw = image.height * targetRatio;
-                    sx = (image.width - sw) / 2;
-                } else {
-                    sh = image.width / targetRatio;
-                    sy = (image.height - sh) / 2;
-                }
+                // Preserve the full uploaded composition; extend edge pixels rather than cropping its design.
+                const scale = Math.min(cvs.width / image.width, cvs.height / image.height);
+                const drawWidth = image.width * scale;
+                const drawHeight = image.height * scale;
+                const offsetX = (cvs.width - drawWidth) / 2;
+                const offsetY = (cvs.height - drawHeight) / 2;
                 ctx.clearRect(0, 0, cvs.width, cvs.height);
-                ctx.drawImage(image, sx, sy, sw, sh, 0, 0, cvs.width, cvs.height);
-                if (this.currentEngraveText) this.renderEngravingText(ctx, cvs.width, cvs.height, this.currentEngraveText);
+                ctx.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
+                if (offsetX > 0) {
+                    ctx.drawImage(image, 0, 0, 1, image.height, 0, offsetY, offsetX, drawHeight);
+                    ctx.drawImage(image, image.width - 1, 0, 1, image.height, offsetX + drawWidth, offsetY, offsetX, drawHeight);
+                }
+                if (offsetY > 0) {
+                    ctx.drawImage(image, 0, 0, image.width, 1, offsetX, 0, drawWidth, offsetY);
+                    ctx.drawImage(image, 0, image.height - 1, image.width, 1, offsetX, offsetY + drawHeight, drawWidth, offsetY);
+                }
                 this.caseTexture.needsUpdate = true;
             };
             image.onerror = () => console.warn('Không tải được ảnh texture ốp:', productOptions.textureUrl);
@@ -2814,11 +3041,6 @@ export class TryOnStudio {
             this.caseMaterial.clearcoat = 0.05;
 
             this.drawSiliconeFinish(ctx, cvs.width, cvs.height);
-        }
-
-        // Vẽ lại chữ khắc nếu có
-        if (this.currentEngraveText) {
-            this.renderEngravingText(ctx, cvs.width, cvs.height, this.currentEngraveText);
         }
 
         this.caseTexture.needsUpdate = true;
@@ -2917,21 +3139,6 @@ export class TryOnStudio {
         ctx.restore();
     }
 
-    // Vẽ chữ khắc Laser tùy biến lên ốp
-    renderEngravingText(ctx, w, h, text) {
-        if (!text || text.trim().length === 0) return;
-
-        ctx.save();
-        ctx.fillStyle = this.currentCaseStyle === 'OL01' ? 'rgba(255,255,255,0.95)' : 'rgba(235, 235, 240, 0.9)';
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
-        ctx.shadowBlur = 8;
-        ctx.font = 'bold 54px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(text, w / 2, h - 350);
-        ctx.restore();
-    }
-
     // Bật / tắt hiển thị ốp lưng (Xem máy trần nguyên bản giống y ảnh mẫu)
     toggleCaseVisibility() {
         this.isCaseVisible = !this.isCaseVisible;
@@ -2939,29 +3146,6 @@ export class TryOnStudio {
             this.caseMesh.visible = this.isCaseVisible;
         }
         return this.isCaseVisible;
-    }
-
-    // Cập nhật chữ khắc
-    updateEngraving(text) {
-        this.currentEngraveText = text;
-        this.setCaseStyle(this.currentCaseStyle, this.currentCaseOptions);
-    }
-
-    // Đổi màu vỏ thân máy nguyên bản (Bạc, Xám không gian, Titan Tự Nhiên, Titan Xanh, Đen, Trắng)
-    changePhoneColor(hexColor) {
-        if (this.phoneBodyMaterial) {
-            this.phoneBodyMaterial.color.set(hexColor);
-        }
-        if (this.backGlassMaterial) {
-            const intVal = parseInt(hexColor.replace('#', '0x'), 16);
-            this.backGlassMaterial.color.set(hexColor);
-            if (this.options.phoneSlug === 'redmi-note-10-pro') {
-                this.backGlassMaterial.map = this.generateRedmiLogoTexture(intVal);
-            } else if (!this.isIPhoneX) {
-                this.backGlassMaterial.map = this.generateAppleLogoTexture(intVal);
-            }
-            this.backGlassMaterial.needsUpdate = true;
-        }
     }
 
     // Tách ốp (Exploded / Disassembly View Animation)
@@ -2983,12 +3167,12 @@ export class TryOnStudio {
         document.body.removeChild(link);
     }
 
-    // Reset góc nhìn về chuẩn 3/4 mặt lưng giống ảnh mẫu
+    // Reset góc nhìn 3/4, giữ trọn thiết bị phía trên dock.
     resetCameraView() {
         this.phoneGroup.position.set(0, 0, 0);
         this.phoneGroup.rotation.set(0.04, -0.32, 0);
-        this.camera.position.set(0.065, 0.008, 0.42);
-        this.controls.target.set(0, 0, 0);
+        this.camera.position.set(0.057, -0.022, 0.42);
+        this.controls.target.set(0, -0.03, 0);
         this.controls.update();
     }
 
@@ -2996,17 +3180,17 @@ export class TryOnStudio {
     setCameraPresetView(preset) {
         this.phoneGroup.position.set(0, 0, 0);
         this.phoneGroup.rotation.set(0, 0, 0);
-        const dist = 0.40;
+        const dist = 0.42;
         if (preset === 'front') {
-            this.camera.position.set(0, 0, -dist);
+            this.camera.position.set(0, -0.022, -dist);
         } else if (preset === 'left') {
-            this.camera.position.set(-dist, 0, 0);
+            this.camera.position.set(-dist, -0.022, 0);
         } else if (preset === 'right') {
-            this.camera.position.set(dist, 0, 0);
+            this.camera.position.set(dist, -0.022, 0);
         } else {
-            this.camera.position.set(0, 0, dist);
+            this.camera.position.set(0, -0.022, dist);
         }
-        this.controls.target.set(0, 0, 0);
+        this.controls.target.set(0, -0.03, 0);
         this.controls.update();
     }
 

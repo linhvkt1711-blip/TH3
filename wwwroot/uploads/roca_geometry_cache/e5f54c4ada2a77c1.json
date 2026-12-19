@@ -1,0 +1,77 @@
+{
+  "geometry_signature": "e5f54c4ada2a77c1",
+  "template_group": "Leather",
+  "template_label": "Ốp Da Cao Cấp",
+  "phone_spec": {
+    "phone_slug": "iphone-13-prm",
+    "width_mm": 78.1,
+    "body_width_mm": 77.0,
+    "length_mm": 160.8,
+    "thickness_mm": 7.65,
+    "body_depth_mm": 6.9,
+    "corner_radius_mm": 11.4,
+    "camera": {
+      "x": -16.8,
+      "y": 57.2,
+      "w": 37.8,
+      "h": 39.8,
+      "r": 8.0
+    },
+    "buttons": [
+      {
+        "name": "power",
+        "side": "-x",
+        "y": 30.0,
+        "h": 18.0,
+        "always_open": false
+      },
+      {
+        "name": "mute",
+        "side": "+x",
+        "y": 48.1,
+        "h": 6.8,
+        "always_open": true
+      },
+      {
+        "name": "vol_up",
+        "side": "+x",
+        "y": 35.0,
+        "h": 12.0,
+        "always_open": false
+      },
+      {
+        "name": "vol_down",
+        "side": "+x",
+        "y": 21.5,
+        "h": 12.0,
+        "always_open": false
+      }
+    ],
+    "ports": {
+      "bottom_port": [
+        0.0,
+        12.0
+      ],
+      "speakers": [
+        [
+          -18.5,
+          13.5
+        ],
+        [
+          16.5,
+          10.5
+        ]
+      ]
+    }
+  },
+  "wall_thickness_mm": 1.65,
+  "back_thickness_mm": 1.4,
+  "reinforced_corners": false,
+  "camera_cutout_mm": {
+    "x": -16.8,
+    "y": 57.2,
+    "w": 37.8,
+    "h": 39.8,
+    "r": 8.0
+  }
+}

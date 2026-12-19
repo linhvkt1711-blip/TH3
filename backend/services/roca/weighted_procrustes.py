@@ -59,3 +59,34 @@ def weighted_procrustes(q: torch.Tensor, p: torch.Tensor, weights: torch.Tensor,
         "aligned_points": aligned,
     }
 
+
+def irls_weighted_procrustes(
+    q: torch.Tensor,
+    p: torch.Tensor,
+    weights: torch.Tensor,
+    scale: torch.Tensor,
+    num_iters: int = 3,
+):
+    """
+    ROCA IRLS Weighted Procrustes (ROCA paper Eq. 7-9 & alignment_ops.irls):
+    Iteratively refines correspondence weights w_k = init_w_k / max(residual_k, 1e-5)
+    before re-solving orthogonal SVD rotation and weighted translation.
+    """
+    iters = max(1, int(num_iters))
+    base_w = weights.clamp(min=0)
+    cur_w = base_w.clone()
+    res = None
+
+    for it in range(iters):
+        res = weighted_procrustes(q, p, cur_w, scale)
+        if it == iters - 1:
+            break
+        residuals = torch.linalg.norm(res["aligned_points"] - p, dim=1).clamp(min=1e-5)
+        cur_w = (base_w / residuals).clamp(min=1e-6)
+
+    assert res is not None
+    res["weights"] = cur_w
+    res["iterations"] = iters
+    return res
+
+

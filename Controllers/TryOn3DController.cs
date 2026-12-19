@@ -393,7 +393,9 @@ namespace TH3.Controllers
                     code = p.ProductCode,
                     title = p.Name,
                     price = p.Price,
-                    textureUrl = p.CaseTexturePath ?? p.ImageUrl ?? string.Empty,
+                    textureUrl = !string.IsNullOrWhiteSpace(p.ImageUrl)
+                        ? p.ImageUrl
+                        : p.CaseTexturePath ?? string.Empty,
                     materialType = p.MaterialType,
                     modelUrl = p.Case3DModelPath ?? string.Empty,
                     compatibleDeviceCode = p.CompatibleDeviceCode ?? phone.DeviceCode

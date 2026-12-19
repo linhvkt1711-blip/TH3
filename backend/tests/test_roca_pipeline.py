@@ -498,4 +498,75 @@ def test_iphone_x_optical_disambiguation_vs_iphone13_and_redmi():
     assert res["model_id"] == "iphone-x"
 
 
+# 17. Genuine ROCA IRLS Weighted Procrustes CAD-to-Phone mount preserves exact calibrated coordinates
+def test_roca_irls_weighted_procrustes_mount_preserves_exact_fit():
+    from backend.api_router import ComputeMountAlignmentRequest, compute_mount_alignment_endpoint
+    from backend.services.roca.alignment_service import (
+        build_case_phone_correspondences,
+        solve_case_to_phone_roca_mount,
+    )
+    from backend.services.roca.weighted_procrustes import irls_weighted_procrustes
+
+    # A) IRLS Weighted Procrustes recovers exact 6DoF pose even with heavy outlier noise despite uniform initial weights
+    rng = np.random.default_rng(99)
+    q = torch.rand(120, 3, dtype=torch.float64) - 0.5
+    s_gt = torch.tensor([0.080, 0.163, 0.010], dtype=torch.float64)
+    R_gt = torch.from_numpy(random_rotation_matrix(rng)).double()
+    t_gt = torch.tensor([-0.015, 0.022, 0.004], dtype=torch.float64)
+    p = (q * s_gt.unsqueeze(0)) @ R_gt + t_gt.unsqueeze(0)
+    p[:12] += torch.tensor([0.35, -0.25, 0.40], dtype=torch.float64)
+    res_1 = irls_weighted_procrustes(q, p, torch.ones(120, dtype=torch.float64), s_gt, num_iters=1)
+    res_irls = irls_weighted_procrustes(q, p, torch.ones(120, dtype=torch.float64), s_gt, num_iters=8)
+    assert float(torch.norm(res_irls["rotation"] - R_gt)) < float(torch.norm(res_1["rotation"] - R_gt))
+    assert float(torch.norm(res_irls["rotation"] - R_gt)) < 1e-4
+    assert float(torch.norm(res_irls["translation"] - t_gt)) < 1e-4
+
+    # B) iPhone 13 Pro Max shifted-Z GLB test: ROCA mount keeps exact bodyCenterX, bodyMaxZ + 0.0014, and R=I
+    case_bounds = {
+        "bodyWidth": 0.0803, "bodyHeight": 0.1638, "bodyMinZ": -0.0033, "bodyMaxZ": 0.0049,
+        "bodyCenterX": 0.0, "centerY": 0.0,
+    }
+    phone_bounds = {
+        "bodyWidth": 0.0770, "bodyHeight": 0.1608, "bodyMinZ": -0.00410, "bodyMaxZ": 0.00282,
+        "bodyCenterX": 0.00012, "centerY": 0.0,
+    }
+    cam = {"x": -0.0168, "y": 0.0572}
+    q_c, p_c, w_c, s_c = build_case_phone_correspondences(case_bounds, phone_bounds, camera=cam, back_offset=0.0014)
+    mount = solve_case_to_phone_roca_mount(q_c, p_c, w_c, s_c, num_iters=3)
+    assert mount["algorithm"] == "ROCA_IRLS_WeightedProcrustes"
+    assert mount["weighted_error"] < 1e-4
+    assert len(mount["threejs_matrix"]) == 16
+
+    # Verify solved matrix transforms case backplane (z=0.0049) cleanly onto phone back + 1.4mm (0.00422m)
+    R_m = np.array(mount["rotation"], dtype=np.float64)
+    t_m = np.array(mount["translation"], dtype=np.float64)
+    s_vec = np.array(mount["scale"], dtype=np.float64)
+    back_pt = (np.array([0.0, 0.0, 0.0049]) * s_vec) @ R_m + t_m
+    assert abs(float(back_pt[0]) - 0.00012) < 1e-4
+    assert abs(float(back_pt[2]) - (0.00282 + 0.0014)) < 1e-4
+
+    # C) FastAPI endpoint contract
+    api_res = compute_mount_alignment_endpoint(
+        ComputeMountAlignmentRequest(case_bounds=case_bounds, phone_bounds=phone_bounds, camera=cam)
+    )
+    assert api_res["success"] is True
+    assert api_res["algorithm"] == "ROCA_IRLS_WeightedProcrustes"
+
+
+def test_roca_weights_directory_can_select_candidate_without_fallback(tmp_path, monkeypatch):
+    from backend.jobs.process_case_job import _resolve_roca_weights_dir
+
+    monkeypatch.delenv("ROCA_WEIGHTS_DIR", raising=False)
+    default_dir = _resolve_roca_weights_dir(str(tmp_path))
+    assert default_dir == str(tmp_path / "backend" / "models" / "roca_weights")
+
+    candidate_dir = tmp_path / "candidate_weights"
+    candidate_dir.mkdir()
+    monkeypatch.setenv("ROCA_WEIGHTS_DIR", "candidate_weights")
+    assert _resolve_roca_weights_dir(str(tmp_path)) == str(candidate_dir)
+
+    monkeypatch.setenv("ROCA_WEIGHTS_DIR", "missing_weights")
+    with pytest.raises(FileNotFoundError, match="Configured ROCA weights directory not found"):
+        _resolve_roca_weights_dir(str(tmp_path))
+
 

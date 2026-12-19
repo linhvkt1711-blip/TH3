@@ -6,7 +6,7 @@ TÍNH NĂNG ỐP LƯNG 3D TỰ ĐỘNG
 4. Mở Visual Studio, build lại solution.
 5. Đăng nhập tài khoản Admin, vào Quản lý sản phẩm > Thêm sản phẩm.
 6. Chọn danh mục Ốp lưng/Case, nhập tên và giá, chọn dòng điện thoại tương thích và chất liệu.
-7. Tải ảnh mặt lưng ốp vào ô Ảnh chính rồi lưu. Ảnh được lưu trong wwwroot/images; đường dẫn được lưu trong Products.CaseTexturePath.
+7. Tải ảnh mặt lưng ốp vào ô Ảnh chính rồi lưu. Ảnh gốc được lưu trong wwwroot/images và Products.ImageUrl; Studio dùng ảnh gốc làm texture để giữ bố cục hoa văn, còn Products.CaseTexturePath lưu texture đã xử lý.
 8. Mở /TryOn3D/Studio. Sản phẩm ốp trong database sẽ xuất hiện trong thanh chọn và ảnh được dùng làm texture trên vỏ ốp 3D.
 
 LƯU Ý QUAN TRỌNG
@@ -16,3 +16,7 @@ LƯU Ý QUAN TRỌNG
 - Dữ liệu ốp được lấy trực tiếp từ Products nên thêm sản phẩm mới sẽ tự xuất hiện, không phải thêm thủ công trong JavaScript.
 - YOLO chỉ phân loại được iPhone X nếu file weights/yolo_phone_detect.pt đã được huấn luyện với nhãn iPhone X (ví dụ "iPhone X"). Model YOLO phổ thông chỉ phát hiện điện thoại, không phân biệt chính xác đời máy; khi đó cần weights phân loại đúng nhãn.
 - Nguồn và giấy phép CC BY 4.0 của hai model iPhone X được lưu cạnh file scene.gltf; thông tin ghi công cũng hiển thị trong Studio.
+
+cách run
+dotnet run --no-launch-profile --urls http://localhost:5088 /p:EnableProjectDataOnBuild=false
+.\AI_Service\run_service.bat
