@@ -2904,7 +2904,7 @@ export class TryOnStudio {
             const isCaseForIPhoneX = lowerModelUrl.includes('iphone-x');
             const isCurrentIPhoneX = (this.options.phoneSlug === 'iphone-x');
             if (lowerModelUrl.includes('/roca_products/')) {
-                // Use the fitted phone shell and uploaded photo instead of a generic reconstructed mesh.
+                // Use the phone-fitted shell and ROCA-normalized appearance texture.
                 modelUrl = '';
             }
             if (!isRocaBuilt && isCaseForIPhoneX && !isCurrentIPhoneX) {
@@ -2933,7 +2933,7 @@ export class TryOnStudio {
         const cvs = this.caseCanvas;
         ctx.clearRect(0, 0, cvs.width, cvs.height);
 
-        // Sản phẩm do Admin nhập: dùng ảnh thật làm texture trên mặt lưng ốp 3D.
+        // Sản phẩm do Admin nhập: dùng texture ROCA đã chuẩn hóa trên mặt lưng ốp 3D.
         // Hình dáng ốp vẫn được dựng tự động theo kích thước điện thoại đang tải.
         if (productOptions && productOptions.textureUrl) {
             const material = String(productOptions.materialType || 'Silicone').toLowerCase();
@@ -2963,22 +2963,13 @@ export class TryOnStudio {
 
             const image = new Image();
             image.onload = () => {
-                // Preserve the full uploaded composition; extend edge pixels rather than cropping its design.
-                const scale = Math.min(cvs.width / image.width, cvs.height / image.height);
+                const scale = Math.max(cvs.width / image.width, cvs.height / image.height);
                 const drawWidth = image.width * scale;
                 const drawHeight = image.height * scale;
                 const offsetX = (cvs.width - drawWidth) / 2;
                 const offsetY = (cvs.height - drawHeight) / 2;
                 ctx.clearRect(0, 0, cvs.width, cvs.height);
                 ctx.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
-                if (offsetX > 0) {
-                    ctx.drawImage(image, 0, 0, 1, image.height, 0, offsetY, offsetX, drawHeight);
-                    ctx.drawImage(image, image.width - 1, 0, 1, image.height, offsetX + drawWidth, offsetY, offsetX, drawHeight);
-                }
-                if (offsetY > 0) {
-                    ctx.drawImage(image, 0, 0, image.width, 1, offsetX, 0, drawWidth, offsetY);
-                    ctx.drawImage(image, 0, image.height - 1, image.width, 1, offsetX, offsetY + drawHeight, drawWidth, offsetY);
-                }
                 this.caseTexture.needsUpdate = true;
             };
             image.onerror = () => console.warn('Không tải được ảnh texture ốp:', productOptions.textureUrl);

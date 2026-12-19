@@ -234,6 +234,7 @@ class CaseReconstructionJobManager:
                     "view_type": img_item.view_type,
                     "image_bgr": img_bgr,
                     "case_mask": seg["masks"]["case_mask"],
+                    "camera_mask": seg["masks"]["camera_mask"],
                     "camera_intrinsics": img_item.camera_intrinsics,
                     "camera_pose": img_item.camera_pose,
                 }
@@ -392,7 +393,6 @@ class CaseReconstructionJobManager:
             output_texture_path=tex_abs,
             color_hint=req.color or rec_summary.get("detected_color"),
             material_hint=req.material,
-            phone_spec=phone_spec,
         )
         appearance_info["texture_url"] = tex_url
         result_payload["appearance"] = {k: v for k, v in appearance_info.items() if k != "texture_path"}
@@ -588,7 +588,7 @@ class CaseReconstructionJobManager:
         """
         Zero-Retrain synchronous 3D reconstruction for Store Admin Add/Update Product:
           1. Segment product photo & classify Smart Template group (ClearTPU / ShockproofArmor / Leather / Silicone)
-          2. Perspective-rectify angled case photo into clean 512x1024 UV appearance_texture.png
+          2. Perspective-rectify angled case photo into a phone-neutral 512x1024 UV texture
           3. Reuse or build Smart Template Geometry (mm) & export PBR-textured reconstructed_case.glb
         """
         local_path = self._resolve_path(image_path)
@@ -624,6 +624,7 @@ class CaseReconstructionJobManager:
                 "view_type": "Rear",
                 "image_bgr": img_bgr,
                 "case_mask": seg["masks"]["case_mask"],
+                "camera_mask": seg["masks"]["camera_mask"],
             }
         ]
         # Pass case_type_hint + product name hints so visual armor/clear signals can override generic defaults
@@ -635,14 +636,13 @@ class CaseReconstructionJobManager:
         template_group = template_cls["template_group"]
 
         spec = resolve_phone_spec(slug, None)
-        tex_abs = os.path.join(prod_dir, "appearance_texture.png")
-        tex_url = f"{url_prefix}/appearance_texture.png"
+        tex_abs = os.path.join(prod_dir, "appearance_texture_v2.png")
+        tex_url = f"{url_prefix}/appearance_texture_v2.png"
         appearance_info = self.appearance_service.extract_appearance_and_texture(
             views_with_masks=views,
             template_group=template_group,
             output_texture_path=tex_abs,
             material_hint=case_type_hint,
-            phone_spec=spec,
         )
         appearance_info["texture_url"] = tex_url
 

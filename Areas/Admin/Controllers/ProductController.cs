@@ -73,8 +73,6 @@ namespace TH3.Areas.Admin.Controllers
                         await ImageUrl.CopyToAsync(stream);
                     }
                     product.ImageUrl = "/images/" + fileName;
-                    // Ảnh chính của ốp được dùng làm texture mặt lưng trong Studio 3D.
-                    if (isCaseProduct) product.CaseTexturePath = product.ImageUrl;
                 }
 
                 if (SubImages != null && SubImages.Count > 0)
@@ -95,9 +93,6 @@ namespace TH3.Areas.Admin.Controllers
                 product.CompatibleDeviceCode = string.IsNullOrWhiteSpace(product.CompatibleDeviceCode)
                     ? null
                     : product.CompatibleDeviceCode.Trim().ToUpperInvariant();
-                if (isCaseProduct && string.IsNullOrWhiteSpace(product.CaseTexturePath))
-                    product.CaseTexturePath = product.ImageUrl;
-
                 await _productRepository.AddAsync(product);
                 if (isCaseProduct && !string.IsNullOrWhiteSpace(product.ImageUrl))
                 {
@@ -182,7 +177,6 @@ namespace TH3.Areas.Admin.Controllers
                     existingProduct.ImageUrl = "/images/" + fileName;
                     if (isCaseProduct)
                     {
-                        existingProduct.CaseTexturePath = existingProduct.ImageUrl;
                         existingProduct.Case3DModelPath = null;
                     }
                 }
@@ -211,11 +205,12 @@ namespace TH3.Areas.Admin.Controllers
                     ? null
                     : product.CompatibleDeviceCode.Trim().ToUpperInvariant();
                 existingProduct.MaterialType = string.IsNullOrWhiteSpace(product.MaterialType) ? "Silicone" : product.MaterialType;
-                if (isCaseProduct && !string.IsNullOrWhiteSpace(existingProduct.ImageUrl) && string.IsNullOrWhiteSpace(existingProduct.CaseTexturePath))
-                    existingProduct.CaseTexturePath = existingProduct.ImageUrl;
-
                 await _productRepository.UpdateAsync(existingProduct);
-                if (isCaseProduct && !string.IsNullOrWhiteSpace(existingProduct.ImageUrl) && (hasNewMainImage || string.IsNullOrWhiteSpace(existingProduct.Case3DModelPath)))
+                if (isCaseProduct
+                    && !string.IsNullOrWhiteSpace(existingProduct.ImageUrl)
+                    && (hasNewMainImage
+                        || !CaseAuto3DBuilderService.HasCurrentTexture(existingProduct)
+                        || string.IsNullOrWhiteSpace(existingProduct.Case3DModelPath)))
                 {
                     await _case3DBuilder.SyncAndBuild3DAsync(existingProduct, allowUpdateMaterial: hasNewMainImage);
                 }

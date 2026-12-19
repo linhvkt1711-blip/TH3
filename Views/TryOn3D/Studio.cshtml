@@ -28,6 +28,11 @@
 
         /* Khung WebGL 3D */
         #webgl-studio-canvas { width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 1; outline: none; }
+        #studio-empty-state {
+            position: absolute; inset: 0; z-index: 2; display: flex;
+            flex-direction: column; justify-content: center; align-items: center;
+            text-align: center; color: rgba(255,255,255,.72); pointer-events: none;
+        }
 
         /* Glassmorphism Panel */
         .glass-studio-panel {
@@ -108,7 +113,7 @@
     <!-- Loading Overlay -->
     <div id="studio-loader">
         <div class="spinner-border text-warning" style="width: 3.5rem; height: 3.5rem;" role="status"></div>
-        <div class="h5 fw-light text-white">Đang tải mô hình 3D Photorealistic & Ghép ốp...</div>
+        <div class="h5 fw-light text-white">Đang khởi tạo phòng thử 3D...</div>
     </div>
 
     <!-- AI Notification HUD Toast -->
@@ -119,6 +124,11 @@
 
     <!-- WebGL Canvas -->
     <div id="webgl-studio-canvas"></div>
+    <div id="studio-empty-state" style="display:@(phone == null ? "flex" : "none")">
+        <i class="fa fa-mobile-screen-button fa-3x mb-3 text-warning"></i>
+        <h4>Chưa chọn điện thoại</h4>
+        <p>Chọn model ở bảng bên phải hoặc tải ảnh để bắt đầu.</p>
+    </div>
 
     <!-- Top Navigation Bar -->
     <div class="top-bar-studio">
@@ -276,10 +286,13 @@
                     var imageUrl = !string.IsNullOrWhiteSpace(item.ImageUrl)
                         ? item.ImageUrl
                         : item.CaseTexturePath ?? string.Empty;
+                    var textureUrl = !string.IsNullOrWhiteSpace(item.CaseTexturePath)
+                        ? item.CaseTexturePath
+                        : item.ImageUrl ?? string.Empty;
                     var isActive = product != null && item.Id == product.Id;
                     <button type="button" class="case-thumb-card position-relative @(isActive ? "active" : "")"
                             data-id="@item.Id" data-code="@item.ProductCode" data-title="@item.Name"
-                            data-price="@item.Price.ToString("N0")" data-texture="@imageUrl"
+                            data-price="@item.Price.ToString("N0")" data-texture="@textureUrl"
                             data-material="@item.MaterialType" data-compatible="@(item.CompatibleDeviceCode ?? "")"
                             data-model="@item.Case3DModelPath"
                             onclick="onSelectCasePreset(this)">
@@ -365,7 +378,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script type="module">
-        import { TryOnStudio } from '/js/tryon-studio.js?v=59';
+        import { TryOnStudio } from '/js/tryon-studio.js?v=61';
 
         // 1. Khởi tạo 3D Studio với đồ họa Photorealistic
         const initialCode = '@(product?.ProductCode ?? "OL01")';
@@ -375,7 +388,7 @@
             phoneName: '@phone?.Name',
             initialCaseCode: initialCode,
             initialCaseName: '@product?.Name',
-            initialTextureUrl: '@(string.IsNullOrWhiteSpace(product?.ImageUrl) ? (product?.CaseTexturePath ?? "") : product.ImageUrl)',
+            initialTextureUrl: '@(string.IsNullOrWhiteSpace(product?.CaseTexturePath) ? (product?.ImageUrl ?? "") : product.CaseTexturePath)',
             initialMaterialType: '@(product?.MaterialType ?? "Silicone")',
             initialCaseModelUrl: '@(product?.Case3DModelPath ?? "")'
         });
@@ -599,6 +612,7 @@
             const status = document.getElementById('studioDetectionStatus');
             status.textContent = `Đang tải mô hình ${modelInfo.name}...`;
             await studio.loadPhoneModel(phoneSlug);
+            document.getElementById('studio-empty-state').style.display = 'none';
             studio.resetCameraView();
             studio.buildFitted3DCase();
             await refreshCompatibleCases(modelInfo.code);

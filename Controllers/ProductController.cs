@@ -193,9 +193,6 @@ namespace TH3.Controllers
                 product.CompatibleDeviceCode = string.IsNullOrWhiteSpace(product.CompatibleDeviceCode)
                     ? null
                     : product.CompatibleDeviceCode.Trim().ToUpperInvariant();
-                if (isCaseProduct && !string.IsNullOrWhiteSpace(product.ImageUrl))
-                    product.CaseTexturePath = product.ImageUrl;
-
                 await _productRepository.AddAsync(product);
                 if (isCaseProduct && !string.IsNullOrWhiteSpace(product.ImageUrl))
                 {
@@ -382,7 +379,6 @@ namespace TH3.Controllers
 
                     existingProduct.ImageUrl =
                         "/images/" + fileName;
-                    existingProduct.CaseTexturePath = existingProduct.ImageUrl;
                     existingProduct.Case3DModelPath = null;
                 }
 
@@ -436,13 +432,12 @@ namespace TH3.Controllers
                 var categoriesAll = await _categoryRepository.GetAllAsync();
                 var selectedCatName = categoriesAll.FirstOrDefault(c => c.Id == existingProduct.CategoryId)?.Name ?? string.Empty;
                 var isCaseProduct = CaseAuto3DBuilderService.IsCaseProduct(existingProduct, selectedCatName);
-                if (isCaseProduct && !string.IsNullOrWhiteSpace(existingProduct.ImageUrl) && (hasNewMainImage || string.IsNullOrWhiteSpace(existingProduct.CaseTexturePath)))
-                {
-                    existingProduct.CaseTexturePath = existingProduct.ImageUrl;
-                }
-
                 await _productRepository.UpdateAsync(existingProduct);
-                if (isCaseProduct && !string.IsNullOrWhiteSpace(existingProduct.ImageUrl) && (hasNewMainImage || string.IsNullOrWhiteSpace(existingProduct.Case3DModelPath)))
+                if (isCaseProduct
+                    && !string.IsNullOrWhiteSpace(existingProduct.ImageUrl)
+                    && (hasNewMainImage
+                        || !CaseAuto3DBuilderService.HasCurrentTexture(existingProduct)
+                        || string.IsNullOrWhiteSpace(existingProduct.Case3DModelPath)))
                 {
                     await _case3DBuilder.SyncAndBuild3DAsync(existingProduct, allowUpdateMaterial: hasNewMainImage);
                 }

@@ -6,11 +6,13 @@ TÍNH NĂNG ỐP LƯNG 3D TỰ ĐỘNG
 4. Mở Visual Studio, build lại solution.
 5. Đăng nhập tài khoản Admin, vào Quản lý sản phẩm > Thêm sản phẩm.
 6. Chọn danh mục Ốp lưng/Case, nhập tên và giá, chọn dòng điện thoại tương thích và chất liệu.
-7. Tải ảnh mặt lưng ốp vào ô Ảnh chính rồi lưu. Ảnh gốc được lưu trong wwwroot/images và Products.ImageUrl; Studio dùng ảnh gốc làm texture để giữ bố cục hoa văn, còn Products.CaseTexturePath lưu texture đã xử lý.
-8. Mở /TryOn3D/Studio. Sản phẩm ốp trong database sẽ xuất hiện trong thanh chọn và ảnh được dùng làm texture trên vỏ ốp 3D.
+7. Tải ảnh ốp vào ô Ảnh chính rồi lưu. Ảnh gốc được lưu trong wwwroot/images và Products.ImageUrl; ROCA trích vùng ốp, làm phẳng ảnh phối cảnh thành appearance_texture_v2.png và lưu đường dẫn vào Products.CaseTexturePath.
+8. Mở /TryOn3D/Studio. Studio ban đầu chưa hiển thị điện thoại; chọn model hoặc tải ảnh để nhận diện máy. Sau đó Studio dùng texture ROCA đã xử lý để phủ họa tiết lên vỏ ốp theo model được chọn; lỗ camera, nút và cổng lấy từ thông số riêng của máy.
+9. Với ốp đã tạo trước bản cập nhật này, mở Sửa sản phẩm và bấm Lưu một lần để ROCA tạo lại texture phiên bản mới; sau đó tải lại Studio.
 
 LƯU Ý QUAN TRỌNG
-- Với nguồn chỉ có một ảnh, website dựng hình học ốp theo kích thước máy (khung viền, mặt lưng, lỗ camera) và dùng ảnh làm texture. Đây không phải quá trình tái tạo hình dạng 3D chính xác từ một ảnh duy nhất. Muốn giống ốp thật ở mọi góc, cần ảnh nhiều góc hoặc file GLB/OBJ được dựng riêng.
+- Với nguồn chỉ có một ảnh, website dựng hình học ốp theo kích thước máy (khung viền, mặt lưng, lỗ camera) và dùng texture đã làm phẳng làm họa tiết. Đây không phải quá trình tái tạo hình dạng 3D chính xác từ một ảnh duy nhất. Muốn giống ốp thật ở mọi góc, cần ảnh nhiều góc hoặc file GLB/OBJ được dựng riêng.
+- Ốp vật lý vẫn cần đúng mã điện thoại tương thích. Khi đổi dòng máy trong Studio, hình học và các lỗ camera/nút/cổng được dựng theo dòng máy đó; ảnh họa tiết không bị kéo lệch theo vị trí camera của máy nguồn.
 - Đã tích hợp model iPhone X và model ốp iPhone X; chọn mã IPX01 khi thêm ốp dành riêng cho iPhone X. Model ốp 3D được tự động gắn khi Studio chọn iPhone X.
 - Các mã tương thích trong form gồm IP01, IP02, IP05, IP06, IPX01, SS01. Nếu thêm dòng điện thoại mới, bổ sung lựa chọn tương ứng trong Add.cshtml và Update.cshtml.
 - Dữ liệu ốp được lấy trực tiếp từ Products nên thêm sản phẩm mới sẽ tự xuất hiện, không phải thêm thủ công trong JavaScript.

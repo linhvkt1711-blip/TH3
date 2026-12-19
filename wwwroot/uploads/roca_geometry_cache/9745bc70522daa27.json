@@ -1,0 +1,77 @@
+{
+  "geometry_signature": "9745bc70522daa27",
+  "template_group": "Silicone",
+  "template_label": "Ốp Silicon Mềm",
+  "phone_spec": {
+    "phone_slug": "iphone-x",
+    "width_mm": 70.9,
+    "body_width_mm": 70.5,
+    "length_mm": 143.6,
+    "thickness_mm": 7.7,
+    "body_depth_mm": 8.1,
+    "corner_radius_mm": 10.9,
+    "camera": {
+      "x": -24.06,
+      "y": 53.91,
+      "w": 11.8,
+      "h": 25.6,
+      "r": 5.6
+    },
+    "buttons": [
+      {
+        "name": "power",
+        "side": "-x",
+        "y": 24.0,
+        "h": 17.5,
+        "always_open": false
+      },
+      {
+        "name": "mute",
+        "side": "+x",
+        "y": 49.5,
+        "h": 7.0,
+        "always_open": true
+      },
+      {
+        "name": "vol_up",
+        "side": "+x",
+        "y": 36.5,
+        "h": 11.8,
+        "always_open": false
+      },
+      {
+        "name": "vol_down",
+        "side": "+x",
+        "y": 23.3,
+        "h": 11.8,
+        "always_open": false
+      }
+    ],
+    "ports": {
+      "bottom_port": [
+        0.0,
+        12.0
+      ],
+      "speakers": [
+        [
+          -17.5,
+          11.0
+        ],
+        [
+          17.5,
+          11.0
+        ]
+      ]
+    }
+  },
+  "wall_thickness_mm": 1.5,
+  "back_thickness_mm": 1.25,
+  "reinforced_corners": false,
+  "camera_cutout_mm": {
+    "x": -24.06,
+    "y": 53.91,
+    "w": 11.8,
+    "h": 25.6,
+    "r": 5.6
+  }
+}

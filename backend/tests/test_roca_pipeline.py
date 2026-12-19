@@ -442,6 +442,71 @@ def test_smart_template_and_geometry_appearance_reuse(tmp_path):
     assert glb_meta["vertex_count"] > 0
 
 
+def test_case_texture_removes_source_camera_and_preserves_artwork(tmp_path):
+    from PIL import Image
+    from backend.services.roca.appearance_service import AppearanceExtractionService
+
+    image = np.full((480, 240, 3), (40, 40, 40), dtype=np.uint8)
+    image[20:460, 50:190] = (180, 180, 180)
+    image[40:100, 58:82] = (8, 8, 8)
+    image[210:245, 120:155] = (0, 0, 240)
+
+    case_mask = np.zeros(image.shape[:2], dtype=np.uint8)
+    case_mask[20:460, 50:190] = 255
+    camera_mask = np.zeros_like(case_mask)
+    camera_mask[40:100, 58:82] = 255
+    output_path = str(tmp_path / "phone_neutral_texture.png")
+
+    AppearanceExtractionService().extract_appearance_and_texture(
+        [{
+            "image_bgr": image,
+            "case_mask": case_mask,
+            "camera_mask": camera_mask,
+            "view_type": "Rear",
+        }],
+        template_group="Silicone",
+        output_texture_path=output_path,
+    )
+
+    texture = np.asarray(Image.open(output_path).convert("RGB"))
+    source_camera_center = (int((70 - 50) / 139 * 511), int((70 - 20) / 439 * 1023))
+    camera_patch = texture[
+        source_camera_center[1] - 4:source_camera_center[1] + 5,
+        source_camera_center[0] - 4:source_camera_center[0] + 5,
+    ]
+    assert float(camera_patch.mean()) > 40.0
+
+    artwork_center = (int((137 - 50) / 139 * 511), int((227 - 20) / 439 * 1023))
+    artwork_patch = texture[
+        artwork_center[1] - 4:artwork_center[1] + 5,
+        artwork_center[0] - 4:artwork_center[0] + 5,
+    ]
+    assert float(artwork_patch[:, :, 0].mean()) > 150.0
+    assert float(artwork_patch[:, :, 1].mean()) < 50.0
+
+
+def test_case_texture_uses_phone_outline_when_segmentation_includes_background(tmp_path):
+    from PIL import Image
+    from backend.services.roca.appearance_service import AppearanceExtractionService
+
+    image = np.full((480, 480, 3), (35, 35, 35), dtype=np.uint8)
+    image[35:445, 155:325] = (180, 180, 180)
+    image[130:150, 250:270] = (0, 0, 240)
+    full_frame_mask = np.full(image.shape[:2], 255, dtype=np.uint8)
+    output_path = str(tmp_path / "phone_outline_texture.png")
+
+    AppearanceExtractionService().extract_appearance_and_texture(
+        [{"image_bgr": image, "case_mask": full_frame_mask, "view_type": "Rear"}],
+        template_group="Silicone",
+        output_texture_path=output_path,
+    )
+
+    texture = np.asarray(Image.open(output_path).convert("RGB"))
+    artwork_patch = texture[255:275, 305:330]
+    assert float(artwork_patch[:, :, 0].mean()) > 150.0
+    assert float(artwork_patch[:, :, 1].mean()) < 50.0
+
+
 # 15. Calibrated corners, camera bars, buttons & bottom ports across ALL 14 phones
 def test_all_14_phones_calibrated_fit_and_cutouts():
     from backend.services.roca.template_cad_service import (

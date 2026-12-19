@@ -14,11 +14,10 @@ from .template_cad_service import (
 
 def _detect_camera_cutout_in_rectified(
     bgr: np.ndarray,
-    stats: Dict[str, Any],
+    camera_mask: Optional[np.ndarray] = None,
 ) -> Optional[Tuple[float, float, float, float]]:
     """
-    Detect the camera cutout bounding box (cx, cy, w, h) in pixels inside the upper-left
-    quadrant of a rectified backplate texture so it can be anchored 1:1 to the 3D phone's camera.
+    Detect the source camera region in the upper-left quadrant of a rectified case texture.
     """
     h, w = bgr.shape[:2]
     roi_x1, roi_x2 = int(w * 0.03), int(w * 0.56)
@@ -27,14 +26,35 @@ def _detect_camera_cutout_in_rectified(
     if roi.size == 0:
         return None
 
-    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-    med_v = float(np.median(gray))
-    # Camera cutout is either much brighter (exposed white phone back/chrome ring on dark case)
-    # or much darker (deep lens cutout on light/colored case)
-    diff = np.abs(gray.astype(np.float32) - med_v)
-    bright_diff = (gray.astype(np.float32) - med_v) > 38.0
-    dark_diff = (med_v - gray.astype(np.float32)) > 35.0
-    cand_mask = ((bright_diff | dark_diff | (diff > 45.0)).astype(np.uint8)) * 255
+    if camera_mask is not None and camera_mask.shape[:2] == (h, w) and np.any(camera_mask > 0):
+        mask_roi = camera_mask[roi_y1:roi_y2, roi_x1:roi_x2] > 0
+        ys, xs = np.where(mask_roi)
+        if len(xs) == 0:
+            return None
+        bx, by = int(xs.min()), int(ys.min())
+        bw, bh = int(xs.max() - bx + 1), int(ys.max() - by + 1)
+        aspect = float(bh) / max(1.0, float(bw))
+        if not (0.5 <= aspect <= 3.5):
+            return None
+        rh, rw = roi.shape[:2]
+        area = bw * bh
+        if area < (rw * rh * 0.03) or area > (rw * rh * 0.65):
+            return None
+        return (
+            roi_x1 + bx + bw / 2.0,
+            roi_y1 + by + bh / 2.0,
+            float(bw),
+            float(bh),
+        )
+    else:
+        gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+        med_v = float(np.median(gray))
+        # Camera cutout is either much brighter (exposed white phone back/chrome ring on dark case)
+        # or much darker (deep lens cutout on light/colored case)
+        diff = np.abs(gray.astype(np.float32) - med_v)
+        bright_diff = (gray.astype(np.float32) - med_v) > 38.0
+        dark_diff = (med_v - gray.astype(np.float32)) > 35.0
+        cand_mask = ((bright_diff | dark_diff | (diff > 45.0)).astype(np.uint8)) * 255
 
     cand_mask = cv2.morphologyEx(cand_mask, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
     cand_mask = cv2.morphologyEx(cand_mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
@@ -62,49 +82,6 @@ def _detect_camera_cutout_in_rectified(
             best_score = score
             best = (cx_c, cy_c, float(bw), float(bh))
     return best
-
-
-def _align_texture_to_camera_anchor(
-    img_rgb: np.ndarray,
-    cam_det: Optional[Tuple[float, float, float, float]],
-    cam_target: Tuple[float, float, float, float],
-    has_angled_sidewall: bool = False,
-) -> np.ndarray:
-    """
-    Piecewise-warp the rectified backplate texture in X and Y so the detected camera hole
-    aligns 1:1 onto the target 3D phone camera position (cx_tgt, cy_tgt) while keeping
-    the center of the backplate aligned and cropping off excess 3/4 side-wall pixels.
-    """
-    h, w = img_rgb.shape[:2]
-    cx_tgt, cy_tgt, cw_tgt, ch_tgt = cam_target
-    if cam_det is None:
-        return img_rgb
-
-    cx_det, cy_det, cw_det, ch_det = cam_det
-
-    # Compute smooth piecewise 1D coordinate maps so camera center lands on (cx_tgt, cy_tgt)
-    # and on 3/4 angled shots trim excess side-wall strip on the opposite side of the camera
-    right_trim = w - (int(w * 0.11) if (has_angled_sidewall and cx_det < cx_tgt - 8.0) else 0)
-    left_trim = int(w * 0.11) if (has_angled_sidewall and cx_det > cx_tgt + 8.0) else 0
-
-    x_out = np.arange(w, dtype=np.float32)
-    x_src = np.empty(w, dtype=np.float32)
-    # Map [0, cx_tgt, w-1] -> [left_trim, cx_det, right_trim-1]
-    left_mask = x_out <= cx_tgt
-    x_src[left_mask] = left_trim + (x_out[left_mask] / max(1.0, cx_tgt)) * (cx_det - left_trim)
-    right_mask = ~left_mask
-    x_src[right_mask] = cx_det + ((x_out[right_mask] - cx_tgt) / max(1.0, (w - 1) - cx_tgt)) * ((right_trim - 1) - cx_det)
-
-    y_out = np.arange(h, dtype=np.float32)
-    y_src = np.empty(h, dtype=np.float32)
-    top_mask = y_out <= cy_tgt
-    y_src[top_mask] = (y_out[top_mask] / max(1.0, cy_tgt)) * cy_det
-    bot_mask = ~top_mask
-    y_src[bot_mask] = cy_det + ((y_out[bot_mask] - cy_tgt) / max(1.0, (h - 1) - cy_tgt)) * ((h - 1) - cy_det)
-
-    map_x, map_y = np.meshgrid(x_src, y_src)
-    aligned = cv2.remap(img_rgb, map_x, map_y, interpolation=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
-    return aligned
 
 
 def _isolate_primary_case_quad(
@@ -186,6 +163,16 @@ def _isolate_primary_case_quad(
     shrink = 0.92 if tilt_ratio > 0.04 else 0.97
     center = quad.mean(axis=0, keepdims=True)
     quad = center + (quad - center) * shrink
+
+    phone_quad = _detect_phone_quad_from_edges(image_bgr)
+    if phone_quad is not None:
+        edge_width = (np.linalg.norm(phone_quad[1] - phone_quad[0]) + np.linalg.norm(phone_quad[2] - phone_quad[3])) / 2.0
+        edge_height = (np.linalg.norm(phone_quad[3] - phone_quad[0]) + np.linalg.norm(phone_quad[2] - phone_quad[1])) / 2.0
+        mask_aspect = edge_height / max(1.0, edge_width)
+        if not (1.45 <= mask_aspect <= 2.8) or cv2.contourArea(quad) > h * w * 0.85:
+            phone_center = phone_quad.mean(axis=0, keepdims=True)
+            quad = phone_center + (phone_quad - phone_center) * 0.97
+
     return fg, quad
 
 
@@ -249,6 +236,76 @@ def _extract_case_roi_and_stats(
         "aspect_ratio": aspect,
     }
     return roi, stats
+
+
+def _detect_phone_quad_from_edges(image_bgr: np.ndarray) -> Optional[np.ndarray]:
+    """Find a strong portrait phone outline when the segmentation mask includes the poster background."""
+    h, w = image_bgr.shape[:2]
+    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+    edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 30, 100)
+    min_line_length = int(min(h, w) * 0.30)
+    lines = cv2.HoughLinesP(
+        edges,
+        1,
+        np.pi / 180.0,
+        threshold=max(30, int(min(h, w) * 0.065)),
+        minLineLength=min_line_length,
+        maxLineGap=max(12, int(min(h, w) * 0.04)),
+    )
+    if lines is None:
+        return None
+
+    vertical: List[Tuple[float, float]] = []
+    horizontal: List[Tuple[float, float]] = []
+    for x1, y1, x2, y2 in lines.reshape(-1, 4):
+        dx, dy = float(x2 - x1), float(y2 - y1)
+        length = float(np.hypot(dx, dy))
+        if abs(dx) <= max(16.0, abs(dy) * 0.08):
+            vertical.append(((x1 + x2) / 2.0, length))
+        elif abs(dy) <= max(16.0, abs(dx) * 0.08):
+            horizontal.append(((y1 + y2) / 2.0, length))
+
+    def cluster_positions(items: List[Tuple[float, float]], tolerance: float) -> List[Tuple[float, float]]:
+        clusters: List[List[Tuple[float, float]]] = []
+        for item in sorted(items):
+            if not clusters or item[0] - clusters[-1][-1][0] > tolerance:
+                clusters.append([item])
+            else:
+                clusters[-1].append(item)
+        return [
+            (
+                float(np.average([pos for pos, _ in group], weights=[length for _, length in group])),
+                max(length for _, length in group),
+            )
+            for group in clusters
+        ]
+
+    vertical = cluster_positions(vertical, max(6.0, w * 0.02))
+    horizontal = cluster_positions(horizontal, max(6.0, h * 0.02))
+    best_quad = None
+    best_score = 0.0
+    for left_index, (left_x, left_len) in enumerate(vertical):
+        for right_x, right_len in vertical[left_index + 1:]:
+            box_w = right_x - left_x
+            if not (w * 0.20 <= box_w <= w * 0.85):
+                continue
+            for top_index, (top_y, top_len) in enumerate(horizontal):
+                for bottom_y, bottom_len in horizontal[top_index + 1:]:
+                    box_h = bottom_y - top_y
+                    aspect = box_h / max(1.0, box_w)
+                    area_ratio = box_w * box_h / float(h * w)
+                    if not (1.45 <= aspect <= 2.8 and 0.12 <= area_ratio <= 0.85):
+                        continue
+                    line_score = min(left_len, right_len) / h + min(top_len, bottom_len) / w
+                    aspect_score = max(0.0, 1.0 - abs(aspect - 2.0) / 0.7)
+                    score = line_score + 0.4 * aspect_score
+                    if score > best_score:
+                        best_score = score
+                        best_quad = np.array(
+                            [[left_x, top_y], [right_x, top_y], [right_x, bottom_y], [left_x, bottom_y]],
+                            dtype=np.float32,
+                        )
+    return best_quad
 
 
 class AppearanceExtractionService:
@@ -333,7 +390,6 @@ class AppearanceExtractionService:
         output_texture_path: str,
         color_hint: Optional[str] = None,
         material_hint: Optional[str] = None,
-        phone_spec: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         prof = TEMPLATE_GROUP_PROFILES.get(template_group, TEMPLATE_GROUP_PROFILES["Silicone"])
         best_view = None
@@ -371,44 +427,35 @@ class AppearanceExtractionService:
                 roi_rgb = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2RGB)
                 resized = cv2.resize(roi_rgb, (tex_w, tex_h), interpolation=cv2.INTER_CUBIC)
 
-            base_rgb = np.array(stats["rgb"], dtype=np.uint8)
-
-            # Align detected camera hole in photo 1:1 to target 3D phone camera cutout coordinates
-            if phone_spec and "camera" in phone_spec:
-                cam = phone_spec["camera"]
-                prof_w = prof["wall_thickness_mm"]
-                outer_w = float(phone_spec.get("width_mm", 70.9)) + 2.0 * (0.35 + prof_w)
-                outer_l = float(phone_spec.get("length_mm", 143.6)) + 2.0 * (0.35 + prof_w)
-                cx_tgt = ((float(cam["x"]) + outer_w / 2.0) / outer_w) * tex_w
-                cy_tgt = (1.0 - (float(cam["y"]) + outer_l / 2.0) / outer_l) * tex_h
-                cw_tgt = (float(cam["w"]) / outer_w) * tex_w
-                ch_tgt = (float(cam["h"]) / outer_l) * tex_h
-            else:
-                cx_tgt, cy_tgt, cw_tgt, ch_tgt = tex_w * 0.22, tex_h * 0.14, tex_w * 0.30, tex_h * 0.20
+            camera_mask = best_view.get("camera_mask")
+            rectified_camera_mask = None
+            if camera_mask is not None and camera_mask.shape[:2] == img_bgr.shape[:2]:
+                if quad is not None:
+                    rectified_camera_mask = cv2.warpPerspective(
+                        camera_mask,
+                        H_warp,
+                        (tex_w, tex_h),
+                        flags=cv2.INTER_NEAREST,
+                    )
+                else:
+                    rectified_camera_mask = cv2.resize(
+                        camera_mask,
+                        (tex_w, tex_h),
+                        interpolation=cv2.INTER_NEAREST,
+                    )
 
             resized_bgr = cv2.cvtColor(resized, cv2.COLOR_RGB2BGR)
-            cam_det = _detect_camera_cutout_in_rectified(resized_bgr, stats)
-            if quad is not None:
-                is_angled = cam_det is not None and abs(cam_det[0] - cx_tgt) > 16.0
-                resized = _align_texture_to_camera_anchor(
-                    resized,
-                    cam_det=cam_det,
-                    cam_target=(cx_tgt, cy_tgt, cw_tgt, ch_tgt),
-                    has_angled_sidewall=is_angled,
-                )
+            cam_det = _detect_camera_cutout_in_rectified(resized_bgr, rectified_camera_mask)
 
-            # Seamlessly inpaint inside the target camera cutout opening using surrounding case border color
-            # so no duplicate 2D photo lens or mismatched rectangle shows around the 3D camera bezel
+            # Keep the source artwork coordinates; target-specific case geometry supplies
+            # the correct camera opening for whichever phone is being previewed.
             cam_inpaint_mask = np.zeros((tex_h, tex_w), dtype=np.uint8)
-            x0 = max(0, int(cx_tgt - cw_tgt * 0.60))
-            x1 = min(tex_w, int(cx_tgt + cw_tgt * 0.60))
-            y0 = max(0, int(cy_tgt - ch_tgt * 0.56))
-            y1 = min(tex_h, int(cy_tgt + ch_tgt * 0.56))
-            if x1 > x0 and y1 > y0:
+            if cam_det is not None:
+                cx, cy, cw, ch = cam_det
                 cv2.ellipse(
                     cam_inpaint_mask,
-                    (int(cx_tgt), int(cy_tgt)),
-                    (max(2, (x1 - x0) // 2), max(2, (y1 - y0) // 2)),
+                    (int(cx), int(cy)),
+                    (max(2, int(cw * 0.60)), max(2, int(ch * 0.60))),
                     0, 0, 360, 255, -1,
                 )
 

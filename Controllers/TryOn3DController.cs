@@ -150,9 +150,11 @@ namespace TH3.Controllers
                 };
             }
 
-            // Mặc định nạp iPhone X nếu người dùng truy cập trực tiếp Studio
-            var targetSlug = string.IsNullOrWhiteSpace(deviceSlug) ? "iphone-x" : deviceSlug;
-            var phone = PhoneModel.DefaultPhones.FirstOrDefault(p => p.Slug.Equals(targetSlug, StringComparison.OrdinalIgnoreCase));
+            // Chỉ nạp điện thoại khi người dùng mở Studio với một model đã chọn.
+            var phone = string.IsNullOrWhiteSpace(deviceSlug)
+                ? null
+                : PhoneModel.DefaultPhones.FirstOrDefault(p =>
+                    p.Slug.Equals(deviceSlug, StringComparison.OrdinalIgnoreCase));
 
             // 4. Chỉ hiển thị các mẫu ốp CHUẨN XÁC của dòng máy đang chọn (Tuyệt đối không hiện ốp của máy khác)
             var compatibleCases = phone != null
@@ -393,9 +395,9 @@ namespace TH3.Controllers
                     code = p.ProductCode,
                     title = p.Name,
                     price = p.Price,
-                    textureUrl = !string.IsNullOrWhiteSpace(p.ImageUrl)
-                        ? p.ImageUrl
-                        : p.CaseTexturePath ?? string.Empty,
+                    textureUrl = !string.IsNullOrWhiteSpace(p.CaseTexturePath)
+                        ? p.CaseTexturePath
+                        : p.ImageUrl ?? string.Empty,
                     materialType = p.MaterialType,
                     modelUrl = p.Case3DModelPath ?? string.Empty,
                     compatibleDeviceCode = p.CompatibleDeviceCode ?? phone.DeviceCode
